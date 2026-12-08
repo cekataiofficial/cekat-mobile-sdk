@@ -147,7 +147,8 @@ jobs:
         working-directory: packages/flutter/cekat_mobile
         run: |
           flutter pub get
-          flutter analyze
+          # Infos stay non-fatal: newer Flutter deprecates APIs the 3.44 floor still needs (material.dart in 3.47).
+          flutter analyze --no-fatal-infos
           flutter test
       - name: Publish dry run with the bundled iOS core
         run: |

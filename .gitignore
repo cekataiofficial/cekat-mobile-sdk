@@ -1,0 +1,87 @@
+# macOS and editor-local files
+.DS_Store
+.AppleDouble
+.LSOverride
+.idea/
+.vscode/
+*.iml
+*.swp
+*.swo
+*~
+
+# Android / Gradle / Kotlin generated state
+.gradle/
+.kotlin/
+build/
+local.properties
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+*.ap_
+
+# Swift Package Manager and Xcode generated or user-local state
+.build/
+.swiftpm/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+*.xcscmblueprint
+*.xccheckout
+*.ipa
+*.dSYM/
+*.xcarchive/
+# Keep Package.resolved tracked for reproducible dependency resolution.
+
+# Flutter and React Native generated dependencies
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.pub-cache/
+node_modules/
+.expo/
+Pods/
+.symlinks/
+coverage/
+android/.plugin_symlinks/
+Flutter/ephemeral/
+Flutter/Generated.xcconfig
+Flutter/flutter_export_environment.sh
+GeneratedPluginRegistrant.*
+
+
+# Local environment and logs
+.env
+.env.*
+!.env.example
+!.env.sample
+*.log
+
+# Host Firebase configuration and private signing credentials
+google-services.json
+GoogleService-Info.plist
+*service-account*.json
+*service_account*.json
+*.jks
+*.keystore
+*.p8
+*.p12
+*.pfx
+*.key
+*.mobileprovision
+
+# Crash dumps
+core
+core.[0-9]*
+
+# Claude Code
+.claude/
+
+# Maintainer-only docs, kept in local checkouts and not part of the published SDK.
+/docs/mobile-push-sdk-phase-0-plan.md
+/docs/push-app-phase-1-plan.md
+/docs/operations-runbook.md
+/docs/push-phase-0-evidence.md
+/docs/openapi/
+/docs/internal/

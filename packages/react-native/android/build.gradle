@@ -1,0 +1,30 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'ai.cekat.expo.push'
+version = '0.1.0'
+
+android {
+  namespace 'ai.cekat.expo.push'
+  defaultConfig {
+    minSdkVersion 24
+    // Expo 57's module plugin requires a versionName; it follows the module version above.
+    versionCode 1
+    versionName project.version
+  }
+  compileOptions {
+    sourceCompatibility JavaVersion.VERSION_17
+    targetCompatibility JavaVersion.VERSION_17
+    coreLibraryDesugaringEnabled true
+  }
+}
+
+dependencies {
+  // Apps resolve the core from Maven Central at this module's version. With the config plugin's corePath
+  // (or inside the SDK repository) the core is included from source as :cekat-mobile-core instead.
+  def localCore = rootProject.findProject(':cekat-mobile-core')
+  implementation localCore != null ? localCore : "ai.cekat:cekat-mobile:${project.version}"
+  coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
+}

@@ -1,0 +1,32 @@
+platform :ios, '15.0'
+ENV['COCOAPODS_DISABLE_STATS'] = 'true'
+project 'Runner', { 'Debug' => :debug, 'Profile' => :release, 'Release' => :release }
+def flutter_root
+  config = File.expand_path(File.join('..', 'Flutter', 'Generated.xcconfig'), __FILE__)
+  raise "Run flutter pub get first" unless File.exist?(config)
+  File.foreach(config) do |line|
+    matches = line.match(/FLUTTER_ROOT\=(.*)/)
+    return matches[1].strip if matches
+  end
+  raise "FLUTTER_ROOT missing"
+end
+require File.expand_path(File.join('packages', 'flutter_tools', 'bin', 'podhelper'), flutter_root)
+flutter_ios_podfile_setup
+
+target 'Runner' do
+  use_frameworks!
+  # A published plugin bundles the core (scripts/release/bundle-ios-core.sh) and compiles it into its own
+  # pod. Without that copy, as in this checkout, add the core from the SDK checkout. Never link it twice.
+  unless File.directory?(File.expand_path('../../ios/cekat_mobile/Sources/CekatMobile', __dir__))
+    pod 'CekatMobile', :path => ENV['CEKAT_CORE_PATH'] || File.expand_path('../../../../..', __dir__)
+  end
+  flutter_install_all_ios_pods File.dirname(File.realpath(__FILE__))
+  target 'RunnerTests' do
+    inherit! :search_paths
+  end
+end
+post_install do |installer|
+  installer.pods_project.targets.each do |target|
+    flutter_additional_ios_build_settings(target)
+  end
+end

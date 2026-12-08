@@ -1,0 +1,2 @@
+# The iOS core copied in by `npm pack`/`npm publish` (scripts/release/bundle-ios-core.sh).
+/ios-core/

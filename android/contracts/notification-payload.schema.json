@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Pushapp notification data",
+  "description": "Flat rendered template data, separate from provider presentation and transport metadata. Template data may overwrite category and deep_link.",
+  "type": "object",
+  "required": ["category"],
+  "properties": {
+    "category": {"type": "string"},
+    "deep_link": {"type": "string"}
+  },
+  "additionalProperties": {"type": "string"}
+}

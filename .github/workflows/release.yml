@@ -1,0 +1,223 @@
+name: Release
+
+# Push a vX.Y.Z tag (or vX.Y.Z-beta.N for a prerelease) on a commit of main that passed CI.
+# Swift Package Manager serves the tag directly; this workflow publishes everything else.
+# Every publish step skips a version its registry already has, so "Re-run failed jobs" finishes a partial release.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify the tag
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: version
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$ ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME is not vX.Y.Z or vX.Y.Z-label.N."
+            exit 1
+          fi
+          prerelease=false
+          [[ "$version" == *-* ]] && prerelease=true
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+      - name: The tagged commit is on main
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$GITHUB_REF_NAME points at a commit that is not on main."
+            exit 1
+          fi
+      - name: Every package declares the tag's version
+        run: scripts/check-versions.sh "$GITHUB_REF_NAME"
+
+  ci:
+    name: CI
+    needs: verify
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+      pull-requests: read
+
+  maven:
+    name: Maven Central
+    needs: [verify, ci]
+    runs-on: ubuntu-latest
+    environment: release
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+    steps:
+      - id: exists
+        run: |
+          if curl -sfI "https://repo1.maven.org/maven2/ai/cekat/cekat-mobile/$VERSION/cekat-mobile-$VERSION.pom" > /dev/null; then
+            echo "ai.cekat:cekat-mobile:$VERSION is already on Maven Central; skipping."
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.exists.outputs.published != 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: steps.exists.outputs.published != 'true'
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+      - if: steps.exists.outputs.published != 'true'
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - if: steps.exists.outputs.published != 'true'
+        name: Publish and release
+        working-directory: android
+        env:
+          ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+          ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.SIGNING_KEY }}
+          ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          for name in ORG_GRADLE_PROJECT_mavenCentralUsername ORG_GRADLE_PROJECT_mavenCentralPassword ORG_GRADLE_PROJECT_signingInMemoryKey; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::${name#ORG_GRADLE_PROJECT_} is not set in the release environment."
+              exit 1
+            fi
+          done
+          ./gradlew :cekat-mobile:publishAndReleaseToMavenCentral --no-configuration-cache
+
+  maven-available:
+    name: Wait for Maven Central
+    needs: [verify, maven]
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+    steps:
+      # The adapters' Android builds resolve the core from Maven Central, so they must not publish before it is there.
+      - run: |
+          url="https://repo1.maven.org/maven2/ai/cekat/cekat-mobile/$VERSION/cekat-mobile-$VERSION.pom"
+          for attempt in $(seq 1 60); do
+            if curl -sfI "$url" > /dev/null; then
+              echo "ai.cekat:cekat-mobile:$VERSION is available."
+              exit 0
+            fi
+            echo "Not on Maven Central yet (check $attempt of 60)."
+            sleep 60
+          done
+          echo "::error::ai.cekat:cekat-mobile:$VERSION did not appear on Maven Central within 60 minutes. Re-run this job once it does."
+          exit 1
+
+  npm:
+    name: npm
+    needs: [verify, maven-available]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # npm trusted publishing and provenance; no token is stored
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+      PRERELEASE: ${{ needs.verify.outputs.prerelease }}
+    defaults:
+      run:
+        working-directory: packages/react-native
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - id: exists
+        run: |
+          if [[ "$(npm view "@cekatai/react-native-push@$VERSION" version 2>/dev/null)" == "$VERSION" ]]; then
+            echo "@cekatai/react-native-push@$VERSION is already on npm; skipping."
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.exists.outputs.published != 'true'
+        name: Publish
+        # Trusted publishing needs npm 11.5.1 or later. Do not set NODE_AUTH_TOKEN: a token would override OIDC.
+        # prepare builds the package and prepack bundles the iOS core into ios-core/.
+        run: |
+          npm install -g npm@^11.5.1
+          npm ci --no-audit --no-fund
+          if [[ "$PRERELEASE" == true ]]; then
+            npm publish --access public --tag next
+          else
+            npm publish --access public
+          fi
+
+  pub:
+    name: pub.dev
+    needs: [verify, maven-available]
+    runs-on: ubuntu-latest
+    environment: pub.dev
+    permissions:
+      contents: read
+      id-token: write # pub.dev automated publishing; no token is stored
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+    steps:
+      - id: exists
+        run: |
+          if curl -sf "https://pub.dev/api/packages/cekat_mobile/versions/$VERSION" > /dev/null; then
+            echo "cekat_mobile $VERSION is already on pub.dev; skipping."
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.exists.outputs.published != 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # setup-dart exchanges the workflow's OIDC token for pub.dev credentials, which flutter pub also uses.
+      - if: steps.exists.outputs.published != 'true'
+        uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+      - if: steps.exists.outputs.published != 'true'
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+      - if: steps.exists.outputs.published != 'true'
+        name: Publish
+        run: |
+          scripts/release/bundle-ios-core.sh flutter
+          cd packages/flutter/cekat_mobile
+          flutter pub get
+          flutter pub publish --force
+
+  github-release:
+    name: GitHub Release
+    needs: [verify, npm, pub]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+      PRERELEASE: ${{ needs.verify.outputs.prerelease }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: |
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            echo "Release $GITHUB_REF_NAME already exists."
+            exit 0
+          fi
+          # The notes are this version's section of the root changelog.
+          awk -v heading="## $VERSION" '
+            $0 == heading || index($0, heading " ") == 1 { found = 1; next }
+            found && /^## / { exit }
+            found { print }
+          ' CHANGELOG.md > notes.md
+          {
+            echo
+            echo "**Install**"
+            echo "- Android: \`ai.cekat:cekat-mobile:$VERSION\` (Maven Central)"
+            echo "- iOS: Swift Package Manager, \`https://github.com/$GITHUB_REPOSITORY.git\` from \`$VERSION\`"
+            echo "- Flutter: \`cekat_mobile: $VERSION\` (pub.dev)"
+            echo "- React Native / Expo: \`@cekatai/react-native-push@$VERSION\` (npm)"
+          } >> notes.md
+          flags=(--title "$GITHUB_REF_NAME" --notes-file notes.md --verify-tag)
+          [[ "$PRERELEASE" == true ]] && flags+=(--prerelease)
+          gh release create "$GITHUB_REF_NAME" "${flags[@]}"

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Opt-in rule for hosts without existing extraction rules. Otherwise merge both exclusions. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="dev.cekat.mobile.push.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="dev.cekat.mobile.push.xml" />
+    </device-transfer>
+</data-extraction-rules>

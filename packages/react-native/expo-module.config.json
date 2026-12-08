@@ -1,0 +1,8 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["CekatPushModule"],
+    "appDelegateSubscribers": ["CekatPushAppDelegateSubscriber"]
+  },
+  "android": { "modules": ["ai.cekat.expo.push.CekatPushModule"] }
+}

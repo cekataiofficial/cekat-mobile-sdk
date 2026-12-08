@@ -1,0 +1,42 @@
+{
+  "name": "@cekatai/react-native-push",
+  "version": "0.1.0",
+  "description": "Cekat native push adapter for Expo SDK 57-58 and React Native 0.86-0.88",
+  "main": "build/index.js",
+  "types": "build/index.d.ts",
+  "sideEffects": ["build/index.js"],
+  "files": ["build", "plugin/build", "app.plugin.js", "expo-router.js", "expo-router.d.ts", "android/build.gradle", "android/src", "ios", "ios-core", "expo-module.config.json", "README.md", "CHANGELOG.md"],
+  "scripts": {
+    "build": "tsc -p tsconfig.json && tsc -p plugin/tsconfig.json",
+    "prepare": "npm run build",
+    "prepack": "../../scripts/release/bundle-ios-core.sh react-native",
+    "postpack": "../../scripts/release/bundle-ios-core.sh react-native --clean",
+    "test": "tsx --test tests/*.test.ts"
+  },
+  "peerDependencies": {
+    "expo": ">=57.0.0 <59.0.0",
+    "expo-modules-core": ">=57.0.0 <59.0.0",
+    "react": ">=19.2.0 <20.0.0",
+    "react-native": ">=0.86.0 <0.89.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.0.0",
+    "expo-build-properties": "~58.0.11",
+    "tsx": "^4.20.0",
+    "typescript": "~5.9.2"
+  },
+  "keywords": ["react-native", "expo", "push-notifications", "firebase-messaging", "apns", "analytics"],
+  "homepage": "https://github.com/cekataiofficial/cekat-mobile-sdk/tree/main/packages/react-native#readme",
+  "bugs": "https://github.com/cekataiofficial/cekat-mobile-sdk/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cekataiofficial/cekat-mobile-sdk.git",
+    "directory": "packages/react-native"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "license": "MIT"
+}

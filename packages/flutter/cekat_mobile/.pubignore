@@ -1,0 +1,19 @@
+# Replaces .gitignore when publishing: the same rules, except that the bundled iOS core
+# (ios/cekat_mobile/Sources/CekatMobile, copied by scripts/release/bundle-ios-core.sh) is published.
+.dart_tool/
+.packages
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+pubspec.lock
+android/local.properties
+ios/FlutterFramework/
+example/android/app/google-services.json
+example/ios/Runner/GoogleService-Info.plist
+example/ios/Pods/
+example/ios/.symlinks/
+example/ios/Flutter/Generated.xcconfig
+example/ios/Flutter/flutter_export_environment.sh
+example/ios/Flutter/ephemeral/
+example/ios/Runner/GeneratedPluginRegistrant.*
+pigeons/

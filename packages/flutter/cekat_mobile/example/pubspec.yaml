@@ -1,0 +1,15 @@
+name: cekat_push_example
+description: Real host-configured Cekat push integration example.
+publish_to: none
+version: 1.0.0+1
+environment:
+  sdk: '>=3.12.0 <4.0.0'
+dependencies:
+  flutter:
+    sdk: flutter
+  cekat_mobile:
+    path: ../
+flutter:
+  config:
+    enable-swift-package-manager: false
+  uses-material-design: true

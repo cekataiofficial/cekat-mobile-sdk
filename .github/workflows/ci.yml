@@ -1,0 +1,288 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  # workflow_call runs inside the release workflow's concurrency group, so only cancel superseded PR runs.
+  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Third-party actions are pinned to commit SHAs; the comment names the release.
+jobs:
+  changes:
+    name: Decide which jobs run
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      android: ${{ steps.decide.outputs.android }}
+      ios: ${{ steps.decide.outputs.ios }}
+      flutter: ${{ steps.decide.outputs.flutter }}
+      react-native: ${{ steps.decide.outputs.react-native }}
+      scripts: ${{ steps.decide.outputs.scripts }}
+    steps:
+      - id: filter
+        if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: |
+            workflows: ['.github/**']
+            android: ['android/**']
+            ios: ['ios/**', 'Package.swift', 'Package.resolved', 'CekatMobile.podspec', 'CekatRichNotifications.podspec', 'scripts/ci/build-ios.sh']
+            flutter: ['packages/flutter/**', 'android/**', 'ios/**', 'Package.swift', 'scripts/release/**', 'scripts/ci/build-flutter-example.sh']
+            react-native: ['packages/react-native/**', 'examples/expo/**', 'android/**', 'ios/**', '*.podspec', 'scripts/cekat_rich_notifications.rb', 'scripts/release/**', 'scripts/ci/build-expo-example.sh']
+            scripts: ['scripts/**', 'tests/scripts/**']
+      - id: decide
+        # Pushes to main, release runs and workflow changes run every job.
+        env:
+          ALL: ${{ github.event_name != 'pull_request' || steps.filter.outputs.workflows == 'true' }}
+          ANDROID: ${{ steps.filter.outputs.android }}
+          IOS: ${{ steps.filter.outputs.ios }}
+          FLUTTER: ${{ steps.filter.outputs.flutter }}
+          REACT_NATIVE: ${{ steps.filter.outputs.react-native }}
+          SCRIPTS: ${{ steps.filter.outputs.scripts }}
+        run: |
+          pick() { if [[ "$ALL" == true || "$1" == true ]]; then echo true; else echo false; fi; }
+          {
+            echo "android=$(pick "$ANDROID")"
+            echo "ios=$(pick "$IOS")"
+            echo "flutter=$(pick "$FLUTTER")"
+            echo "react-native=$(pick "$REACT_NATIVE")"
+            echo "scripts=$(pick "$SCRIPTS")"
+          } | tee -a "$GITHUB_OUTPUT"
+
+  checks:
+    name: Versions and contracts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: scripts/check-versions.sh
+      - run: scripts/verify-contracts.sh
+
+  secrets:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: gitleaks
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          image=ghcr.io/gitleaks/gitleaks:v8.30.1
+          if [[ -n "$BASE" ]]; then
+            # Pull requests: every commit the pull request adds.
+            docker run --rm -v "$PWD:/repo" "$image" git /repo --redact --log-opts="$BASE..HEAD"
+          else
+            docker run --rm -v "$PWD:/repo" "$image" dir /repo --redact
+          fi
+
+  android:
+    name: Android core
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      # publishToMavenLocal builds the AAR, POM, sources and javadoc jars exactly as Maven Central gets them, unsigned.
+      - run: ./gradlew :cekat-mobile:testDebugUnitTest :cekat-mobile:lintRelease :cekat-mobile:publishToMavenLocal
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-reports
+          path: android/cekat-mobile/build/reports
+
+  ios:
+    name: iOS core (Firebase ${{ matrix.firebase }})
+    needs: changes
+    if: needs.changes.outputs.ios == 'true'
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        firebase: [floor, newest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
+        with:
+          xcode-version: latest-stable
+      - if: matrix.firebase == 'newest'
+        run: swift test
+      - run: scripts/ci/build-ios.sh ${{ matrix.firebase }}
+
+  flutter:
+    name: Flutter plugin
+    needs: changes
+    if: needs.changes.outputs.flutter == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+          cache: true
+      - name: Analyze and test
+        working-directory: packages/flutter/cekat_mobile
+        run: |
+          flutter pub get
+          flutter analyze
+          flutter test
+      - name: Publish dry run with the bundled iOS core
+        run: |
+          scripts/release/bundle-ios-core.sh flutter
+          cd packages/flutter/cekat_mobile
+          flutter pub publish --dry-run
+      - run: scripts/ci/build-flutter-example.sh android
+
+  flutter-ios:
+    name: Flutter example (${{ matrix.mode }})
+    needs: changes
+    if: needs.changes.outputs.flutter == 'true'
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [ios-cocoapods, ios-swiftpm]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
+        with:
+          xcode-version: latest-stable
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+          cache: true
+      - run: scripts/ci/build-flutter-example.sh ${{ matrix.mode }}
+
+  # Supported Expo SDKs: the current one and the previous one. When a new SDK ships, add it here,
+  # drop the oldest, and update the peer ranges in packages/react-native/package.json.
+  react-native:
+    name: React Native package (Expo ${{ matrix.expo }})
+    needs: changes
+    if: needs.changes.outputs.react-native == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - expo: 57
+            peers: expo@~57.0.34 expo-modules-core@~57.0.26 expo-build-properties@~57.0.24 react@19.2.3 react-native@0.86.3
+          - expo: 58
+            peers: ''
+    defaults:
+      run:
+        working-directory: packages/react-native
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: packages/react-native/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - name: Install Expo ${{ matrix.expo }} peers
+        if: matrix.peers != ''
+        run: npm install --no-save --no-audit --no-fund ${{ matrix.peers }}
+      - run: npm run build
+      - run: npm test
+      - name: Check the package contents
+        run: |
+          npm pack --dry-run --json > pack.json
+          node -e '
+            const raw = require("fs").readFileSync("pack.json", "utf8");
+            const files = JSON.parse(raw.slice(raw.indexOf("[\n")))[0].files.map(file => file.path);
+            const required = ["ios-core/CekatMobile.podspec", "ios-core/ios/Sources/CekatMobile/CekatPushClient.swift",
+              "ios-core/scripts/cekat_rich_notifications.rb", "plugin/build/withCekatPush.js", "android/build.gradle"];
+            const missing = required.filter(file => !files.includes(file));
+            if (missing.length) { console.error("Missing from the npm package:", missing.join(", ")); process.exit(1); }
+            console.log(files.length + " files, including the bundled iOS core.");'
+
+  expo-android:
+    name: Expo ${{ matrix.expo }} example (Android)
+    needs: changes
+    if: needs.changes.outputs.react-native == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        expo: [57, 58]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - run: scripts/ci/build-expo-example.sh ${{ matrix.expo }} android
+
+  expo-ios:
+    name: Expo ${{ matrix.expo }} example (iOS)
+    needs: changes
+    if: needs.changes.outputs.react-native == 'true'
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        expo: [57, 58]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
+        with:
+          xcode-version: latest-stable
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - run: scripts/ci/build-expo-example.sh ${{ matrix.expo }} ios
+
+  scripts:
+    name: Rich notification installer
+    needs: changes
+    if: needs.changes.outputs.scripts == 'true'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
+        with:
+          ruby-version: '3.3'
+      - run: gem install --no-document cocoapods minitest
+      - run: ruby tests/scripts/cekat_rich_notifications_test.rb
+
+  # The single required status check: fails if any job failed or was cancelled; skipped jobs pass.
+  ci-ok:
+    name: CI passed
+    if: always()
+    needs: [changes, checks, secrets, android, ios, flutter, flutter-ios, react-native, expo-android, expo-ios, scripts]
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+        run: |
+          if [[ "$FAILED" == true ]]; then
+            echo "A required job failed or was cancelled." >&2
+            exit 1
+          fi

@@ -140,6 +140,8 @@ private actor TestPushTransport: PushHTTPTransport {
     private var failures: [String: [Int]] = [:]
     private var delivery: String?
     private var nullDelivery = false
+    /// nil: the app in Cekat has no bundle ID, so the key is left out.
+    private var bundleID: String? = "dev.test"
     private var failureCodes: [String: String] = [:]
     private var blockSuffix: String?
     private var pending: (request: URLRequest, continuation: CheckedContinuation<PushHTTPResponse, any Error>)?
@@ -171,7 +173,8 @@ private actor TestPushTransport: PushHTTPTransport {
             }
         }
         if request.httpMethod == "GET" {
-            var data: [String: Any] = ["app_id": appID.uuidString, "ios_bundle_id": "dev.test", "sdk_key_version": 1]
+            var data: [String: Any] = ["app_id": appID.uuidString, "sdk_key_version": 1]
+            if let bundleID { data["ios_bundle_id"] = bundleID }
             if nullDelivery { data["ios_delivery"] = NSNull() }
             else if let delivery { data["ios_delivery"] = delivery }
             return Self.json(200, data)
@@ -210,6 +213,7 @@ private actor TestPushTransport: PushHTTPTransport {
     func registeredToken(for installation: UUID) -> String? { registeredTokens[installation.uuidString.lowercased()] }
     func setDelivery(_ value: String?) { delivery = value; nullDelivery = false }
     func setNullDelivery() { delivery = nil; nullDelivery = true }
+    func setBundleID(_ value: String?) { bundleID = value }
     func fail(_ suffix: String, statuses: [Int], code: String = "invalid_request") { failures[suffix] = statuses; failureCodes[suffix] = code }
     func block(_ suffix: String) { blockSuffix = suffix }
     func waitForRequest() async {
@@ -470,18 +474,74 @@ struct CekatPushClientTests {
         #expect(await resumed.platform.deviceInfoReads() == 0)
     }
 
-    @Test func unregisteredBootstrapIsReadyWhileServerIsUnreachable() async throws {
+    @Test func trackingOnlyNeedsNoProviderAndIgnoresTokens() async throws {
+        let f = RuntimeFixture()
+        // The server still reports a delivery provider, but neither Firebase nor an APNs environment exists.
+        await f.transport.setDelivery("fcm")
+        await f.platform.setFCMUnavailable(true)
+        await f.platform.setEnvironment(nil)
+        let config = PushClientConfiguration(baseURL: URL(string: "https://api.example.com")!, appKey: "app_test",
+            sdkKey: "sdk_v1_test", applicationIdentifier: "dev.test", attributionEnabled: false,
+            automaticPageTrackingEnabled: false, pushEnabled: false)
+        let state = try await f.client.initialize(config)
+        #expect(state.initialization == .ready)
+        #expect(state.association == .anonymous)
+        #expect(state.synchronization == .synced)
+        #expect(state.provider == .unavailable)
+        #expect(state.error == nil)
+        try await f.client.trackEvent("checkout_started")
+        _ = try await waitForRequest("activity-events", transport: f.transport)
+        await f.client.applicationDidRegisterForRemoteNotifications(deviceToken: Data([1]))
+        let identified = await f.client.identify(jane)
+        #expect(identified.association == .identified)
+        #expect(identified.provider == .unavailable)
+        #expect(identified.error == nil)
+        #expect(await f.platform.counts().1 == 0)
+        #expect(await f.client.handleRemoteNotification(notificationData()) != nil)
+        let requests = await f.transport.recorded()
+        #expect(requests.contains { $0.url!.path.hasSuffix("/identity") })
+        #expect(!requests.contains { $0.httpMethod == "PUT" && !$0.url!.path.hasSuffix("consent") })
+        #expect(!requests.contains { $0.url!.path.contains("/events") })
+        #expect(try requests.filter { $0.httpBody != nil }.allSatisfy { try body($0)["push"] == nil })
+    }
+    @Test func enablingPushLaterEnrollsTheSameTrackingInstallation() async throws {
+        let tracking = RuntimeFixture()
+        let base = PushClientConfiguration(baseURL: URL(string: "https://api.example.com")!, appKey: "app_test",
+            sdkKey: "sdk_v1_test", applicationIdentifier: "dev.test", attributionEnabled: false, pushEnabled: false)
+        _ = try await tracking.client.initialize(base)
+        try await tracking.client.trackEvent("checkout_started")
+        _ = try await waitForRequest("activity-events", transport: tracking.transport)
+        let id = tracking.storage.loadInstallation().id
+        // The next app version turns push on; the same installation and secret are promoted in place.
+        let upgraded = RuntimeFixture(storage: tracking.storage, transport: tracking.transport)
+        _ = try await upgraded.client.initialize(.init(baseURL: base.baseURL, appKey: base.appKey, sdkKey: base.sdkKey,
+            applicationIdentifier: base.applicationIdentifier, attributionEnabled: false))
+        await upgraded.client.applicationDidRegisterForRemoteNotifications(deviceToken: Data([1]))
+        #expect(upgraded.storage.loadInstallation().id == id)
+        #expect(await upgraded.client.state().synchronization == .synced)
+        #expect(await upgraded.client.state().provider == .ready)
+        #expect(await upgraded.transport.registeredToken(for: id) == "fcm-test-token")
+        #expect(!(await upgraded.transport.recorded()).contains { $0.httpMethod == "DELETE" })
+    }
+
+    /// Leaves the marker a logout sets before revoking, as if the app stopped before the logout finished.
+    private func interruptLogout(_ storage: TestPushStorage) throws {
+        var stored = storage.loadInstallation()
+        stored.unregistered = true
+        try storage.saveInstallation(stored)
+    }
+    @Test func interruptedLogoutBootstrapIsReadyWhileServerIsUnreachable() async throws {
         let f = RuntimeFixture()
         let config = PushClientConfiguration(baseURL: URL(string: "https://api.example.com")!, appKey: "app_test",
             sdkKey: "sdk_v1_test", applicationIdentifier: "dev.test", attributionEnabled: false)
         _ = try await f.client.initialize(config)
         await f.client.applicationDidRegisterForRemoteNotifications(deviceToken: Data([1]))
-        _ = await f.client.unregister()
+        try interruptLogout(f.storage)
         let resumed = RuntimeFixture(storage: f.storage)
         await resumed.transport.fail("config", statuses: Array(repeating: 503, count: 9))
         let state = try await resumed.client.initializeFromBootstrap(config)
         #expect(state.initialization == .ready)
-        #expect(state.association == .unregistered)
+        #expect(state.association == .pending)
         #expect(state.error == nil)
     }
 
@@ -706,6 +766,28 @@ struct CekatPushClientTests {
         #expect(await f.client.state().error == .invalidResponse)
         #expect(await f.platform.providers().isEmpty)
         #expect(await f.transport.recorded().allSatisfy { $0.httpMethod == "GET" })
+    }
+
+    @Test(arguments: [(String?.none, PushFailure.applicationIDNotRegistered), ("", .applicationIDNotRegistered), ("dev.other", .applicationIDMismatch)])
+    func bundleIDMissingOrDifferentInCekatIsReportedAndRecoversOnceFixed(_ registered: String?, _ expected: PushFailure) async throws {
+        let f = RuntimeFixture()
+        await f.transport.setBundleID(registered)
+        do { try await f.initialize(); Issue.record("Expected the bundle ID check to fail") }
+        catch { #expect(error as? PushFailure == expected) }
+        #expect(await f.client.state().initialization == .failed)
+        #expect(await f.client.state().error == expected)
+        #expect(await f.platform.providers().isEmpty)
+        #expect(await f.transport.recorded().allSatisfy { $0.httpMethod == "GET" })
+        let wireCode = await MainActor.run { CekatAdapterWire.failure(expected, operation: "initialize")["code"] as? String }
+        #expect(wireCode == (expected == .applicationIDMismatch ? "application_id_mismatch" : "application_id_not_registered"))
+
+        // Fixing the bundle ID in Cekat needs no app update: the next initialize loads the config again.
+        await f.transport.setBundleID("dev.test")
+        try await f.initialize()
+        #expect(await f.client.state().initialization == .ready)
+        // The fixture's device has no APNs token yet, so the state now waits for one instead.
+        #expect(await f.client.state().error == .waitingForAPNs)
+        #expect(await f.client.state().appID == appID)
     }
 
     @Test func nullDeliveryFailsClosed() async throws {
@@ -1050,29 +1132,20 @@ struct CekatPushClientTests {
         #expect(state.installationID != old); #expect(state.preferenceVersion == 0)
         #expect(state.error == .http(statusCode: 503, code: "internal_error"))
         let requests = await f.transport.recorded()
-        // One installation revoke (which also unregisters push), retried by the transport.
+        // One installation revoke (which also stops push), retried by the transport.
         let deletes = requests.filter { $0.httpMethod == "DELETE" }
         #expect(deletes.count == 3)
         #expect(deletes.allSatisfy { $0.url?.query == "scope=installation" })
         #expect(requests.last?.httpMethod == "POST")
         #expect(requests.last?.value(forHTTPHeaderField: "X-Cekat-Installation-Secret") == nil)
     }
-    @Test func unregisterStopsAutomaticRefreshUntilExplicitResume() async throws {
+    @Test func interruptedLogoutSurvivesAutomaticBootstrapAndExplicitInitializeResumes() async throws {
         let f = RuntimeFixture(); try await f.enroll()
-        _ = await f.client.unregister()
-        let count = await f.transport.recorded().count
-        _ = await f.client.refresh(); await f.client.messagingDidReceiveRegistrationToken("new-token")
-        #expect(await f.transport.recorded().count == count)
-        try await f.initialize()
-        #expect(await f.client.state().association == .anonymous)
-    }
-    @Test func unregisterSurvivesAutomaticBootstrapAndExplicitInitializeResumes() async throws {
-        let f = RuntimeFixture(); try await f.enroll()
-        _ = await f.client.unregister()
+        try interruptLogout(f.storage)
         let resumed = RuntimeFixture(storage: f.storage)
         let config = PushClientConfiguration(baseURL: URL(string: "https://api.example.com")!, appKey: "app_test", sdkKey: "sdk_v1_test", applicationIdentifier: "dev.test")
         let state = try await resumed.client.initializeFromBootstrap(config)
-        #expect(state.association == .unregistered)
+        #expect(state.association == .pending)
         await resumed.client.applicationDidRegisterForRemoteNotifications(deviceToken: Data([1]))
         _ = await resumed.client.refresh()
         #expect(await resumed.transport.recorded().allSatisfy { $0.httpMethod == "GET" })
@@ -1080,8 +1153,8 @@ struct CekatPushClientTests {
         #expect(await resumed.client.state().association == .anonymous)
         #expect(f.storage.loadInstallation().unregistered == false)
     }
-    @Test func unregisterSurvivesAutomaticBootstrapAndExplicitIdentifyResumes() async throws {
-        let f = RuntimeFixture(); try await f.enroll(); _ = await f.client.unregister()
+    @Test func interruptedLogoutSurvivesAutomaticBootstrapAndExplicitIdentifyResumes() async throws {
+        let f = RuntimeFixture(); try await f.enroll(); try interruptLogout(f.storage)
         let resumed = RuntimeFixture(storage: f.storage)
         let config = PushClientConfiguration(baseURL: URL(string: "https://api.example.com")!, appKey: "app_test", sdkKey: "sdk_v1_test", applicationIdentifier: "dev.test")
         _ = try await resumed.client.initializeFromBootstrap(config)
@@ -1090,8 +1163,8 @@ struct CekatPushClientTests {
         #expect(state.association == .identified)
         #expect(f.storage.loadInstallation().unregistered == false)
     }
-    @Test func failedOptOutClearDoesNotResumeRegistration() async throws {
-        let f = RuntimeFixture(); try await f.enroll(); _ = await f.client.unregister()
+    @Test func failedLogoutMarkerClearDoesNotResumeRegistration() async throws {
+        let f = RuntimeFixture(); try await f.enroll(); try interruptLogout(f.storage)
         let resumed = RuntimeFixture(storage: f.storage)
         let config = PushClientConfiguration(baseURL: URL(string: "https://api.example.com")!, appKey: "app_test", sdkKey: "sdk_v1_test", applicationIdentifier: "dev.test")
         _ = try await resumed.client.initializeFromBootstrap(config)
@@ -1104,73 +1177,6 @@ struct CekatPushClientTests {
         let recovered = await resumed.client.identify(jane)
         #expect(recovered.association == .identified)
     }
-    @Test func failedUnregisterKeepsPushEnrolledUntilTheServerConfirms() async throws {
-        let f = RuntimeFixture(); try await f.enroll()
-        let id = f.storage.loadInstallation().id
-        await f.transport.fail(id.uuidString.lowercased(), statuses: [503, 503, 503], code: "internal_error")
-        let failed = await f.client.unregister()
-        #expect(failed.association == .anonymous)
-        #expect(failed.synchronization == .failed)
-        #expect(failed.error == .http(statusCode: 503, code: "internal_error"))
-        #expect(f.storage.loadInstallation().unregistered != true)
-        let restarted = RuntimeFixture(storage: f.storage)
-        try await restarted.enroll()
-        #expect(await restarted.client.state().association == .anonymous)
-        let count = await f.transport.recorded().count
-        _ = await f.client.refresh()
-        #expect(await f.transport.recorded().count == count + 1)
-        let state = await f.client.unregister()
-        #expect(state.association == .unregistered)
-        #expect(state.error == nil)
-        #expect(f.storage.loadInstallation().unregistered == true)
-    }
-    @Test func unregisterRenewsSessionTheServerNoLongerAccepts() async throws {
-        let f = RuntimeFixture(); try await f.enroll()
-        let id = f.storage.loadInstallation().id
-        await f.transport.fail(id.uuidString.lowercased(), statuses: [401], code: "unauthorized")
-        let state = await f.client.unregister()
-        #expect(state.association == .unregistered)
-        #expect(state.error == nil)
-        let deletes = await f.transport.recorded().filter { $0.httpMethod == "DELETE" }
-        #expect(deletes.map { $0.value(forHTTPHeaderField: "Authorization") } == ["Bearer installation-session-1", "Bearer installation-session-2"])
-        #expect(await f.transport.registeredToken(for: id) == nil)
-    }
-    @Test func unregisterAfterOfflineLaunchReportsFailureThenReachesServer() async throws {
-        let f = RuntimeFixture(); try await f.enroll()
-        let id = f.storage.loadInstallation().id
-        let offline = RuntimeFixture(storage: f.storage)
-        await offline.transport.fail("config", statuses: Array(repeating: 503, count: 6))
-        do { try await offline.initialize(); Issue.record("Offline initialize must fail") } catch {}
-        let failed = await offline.client.unregister()
-        #expect(failed.association != .unregistered)
-        #expect(failed.error == .http(statusCode: 503, code: "invalid_request"))
-        #expect(f.storage.loadInstallation().unregistered != true)
-        let state = await offline.client.unregister()
-        #expect(state.association == .unregistered)
-        #expect(state.error == nil)
-        #expect(f.storage.loadInstallation().unregistered == true)
-        let deletes = await offline.transport.recorded().filter { $0.httpMethod == "DELETE" }
-        #expect(deletes.count == 1)
-        #expect(deletes.first?.url?.path.hasSuffix("installations/\(id.uuidString.lowercased())") == true)
-    }
-    @Test func logoutAfterUnregisterRotatesWithoutResumingPush() async throws {
-        let f = RuntimeFixture(); try await f.enroll(); _ = await f.client.identify(jane)
-        _ = await f.client.unregister()
-        let old = f.storage.loadInstallation().id
-        let state = await f.client.logout()
-        let fresh = f.storage.loadInstallation()
-        #expect(state.association == .unregistered)
-        #expect(state.error == nil)
-        #expect(fresh.id != old)
-        #expect(fresh.unregistered == true)
-        let count = await f.transport.recorded().count
-        _ = await f.client.refresh(); await f.client.messagingDidReceiveRegistrationToken("new-token")
-        #expect(await f.transport.recorded().count == count)
-        #expect(await f.transport.registeredToken(for: fresh.id) == nil)
-        #expect(await f.client.identify(jane).association == .identified)
-        #expect(f.storage.loadInstallation().unregistered == false)
-    }
-
     @Test func earlyReceiptFlushesAfterSessionAndDoesNotCrossAccount() async throws {
         let f = RuntimeFixture(); try await f.initialize()
         let payload = try CekatPushClient.parseRemoteNotification(notificationData(id: "before-session"))
@@ -1187,20 +1193,6 @@ struct CekatPushClientTests {
         #expect(other.storage.loadDedupe().isEmpty)
         #expect(await other.transport.recorded().allSatisfy { !$0.url!.path.hasSuffix("events") })
     }
-    @Test func unregisterClearsReceiptsAndDisabledBootstrapDoesNotQueue() async throws {
-        let f = RuntimeFixture(); try await f.initialize()
-        let payload = try CekatPushClient.parseRemoteNotification(notificationData(id: "disabled"))
-        await f.client.receiveForwarded(payload)
-        #expect(f.storage.loadDedupe().count == 1)
-        _ = await f.client.unregister()
-        #expect(f.storage.loadDedupe().isEmpty)
-        let resumed = RuntimeFixture(storage: f.storage)
-        let config = PushClientConfiguration(baseURL: URL(string: "https://api.example.com")!, appKey: "app_test", sdkKey: "sdk_v1_test", applicationIdentifier: "dev.test")
-        _ = try await resumed.client.initializeFromBootstrap(config)
-        await resumed.client.receiveForwarded(payload)
-        #expect(f.storage.loadDedupe().isEmpty)
-    }
-
     @Test func restoredAccountReceiptWaitsForSameIdentity() async throws {
         let f = RuntimeFixture(); try await f.enroll(); _ = await f.client.identify(jane)
         let resumed = RuntimeFixture(storage: f.storage); try await resumed.initialize()
@@ -1283,7 +1275,7 @@ struct CekatPushClientTests {
         #expect(state.preferenceVersion == 2)
     }
 
-    @Test func oldStoredInstallationDecodesWithoutOptOutMarker() throws {
+    @Test func oldStoredInstallationDecodesWithoutLogoutMarker() throws {
         let data = Data("{\"id\":\"c2525141-0000-4000-8000-000000000001\",\"preferenceVersion\":3}".utf8)
         let stored = try JSONDecoder().decode(PushStoredInstallation.self, from: data)
         #expect(stored.unregistered == nil)
@@ -1392,8 +1384,7 @@ struct CekatPushClientTests {
         #expect(await f.transport.registeredToken(for: installation) == String(repeating: "t", count: 8192))
         #expect(await f.client.state().synchronization == .synced)
     }
-    @MainActor @Test(arguments: [true, false])
-    func expiredVerifiedRevocationPreservesProviderOnlyForPushUnregister(_ logout: Bool) async throws {
+    @MainActor @Test func expiredVerifiedLogoutRenewsThenRetiresTheProvider() async throws {
         let f = RuntimeFixture(); try await f.enroll()
         let connection = CekatAdapterConnection()
         var tokenRequests = 0
@@ -1408,28 +1399,18 @@ struct CekatPushClientTests {
         let oldInstallation = f.storage.loadInstallation().id
         f.clock.advance(900)
         connection.transition(accountChange: false)
-        let state = logout ? await f.client.logout() : await f.client.unregister()
-        if logout { connection.transition() }
+        let state = await f.client.logout()
+        connection.transition()
         #expect(state.error == nil)
-        #expect(state.association == (logout ? .anonymous : .unregistered))
-        #expect((state.installationID != oldInstallation) == logout)
+        #expect(state.association == .anonymous)
+        #expect(state.installationID != oldInstallation)
         #expect(tokenRequests == 2)
         let requests = await f.transport.recorded()
         let deletionIndex = try #require(requests.firstIndex { $0.httpMethod == "DELETE" })
         #expect(requests[deletionIndex - 1].url!.path.hasSuffix("identity"))
         #expect(requests[deletionIndex].value(forHTTPHeaderField: "Authorization") == "Bearer installation-session-3")
-        if logout {
-            do { _ = try await provider.identityToken(); Issue.record("Logged-out provider must not remain usable") }
-            catch { #expect(error as? PushFailure == .cancelled) }
-        } else {
-            f.clock.advance(900)
-            try await f.client.setAnalyticsEnabled(true)
-            #expect(tokenRequests == 3)
-            let renewals = await f.transport.recorded().filter { $0.url!.path.hasSuffix("/identity") }
-            #expect(renewals.count == 3)
-            #expect(renewals.last?.url?.path.contains("/analytics/") == false)
-            #expect(try await provider.identityToken() == "business-jwt")
-        }
+        do { _ = try await provider.identityToken(); Issue.record("Logged-out provider must not remain usable") }
+        catch { #expect(error as? PushFailure == .cancelled) }
     }
     @Test func concurrentPreferencesStopAtExactBridgeIntegerBoundary() async throws {
         let storage = TestPushStorage()

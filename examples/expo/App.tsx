@@ -103,7 +103,6 @@ export default function App() {
     <Button title="Logout (rotate to anonymous)" onPress={() => void run(async () => {
       try { return await CekatPush.logout(); } finally { setHostSession(''); }
     })} />
-    <Button title="Unregister (stop enrollment)" onPress={() => void run(() => CekatPush.unregister())} />
     <Text style={styles.heading}>Preferences and host action</Text>
     <TextInput style={styles.input} placeholder="Arbitrary category" value={category} onChangeText={setCategory} />
     <View style={styles.row}>

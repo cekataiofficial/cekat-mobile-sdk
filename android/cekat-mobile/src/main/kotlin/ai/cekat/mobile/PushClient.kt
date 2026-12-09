@@ -35,8 +35,10 @@ data class PushClientConfiguration(
     val appKey: String,
     val sdkKey: String,
     val applicationId: String,
-    val smallNotificationIcon: Int,
-    val launchActivityClassName: String,
+    /** Push only: required when [pushEnabled] is true. */
+    val smallNotificationIcon: Int = 0,
+    /** Push only: the Activity a notification tap opens; required when [pushEnabled] is true. */
+    val launchActivityClassName: String = "",
     val notificationColor: Int? = null,
     val channels: List<PushNotificationChannel> = listOf(PushNotificationChannel("cekat_default", "Notifications")),
     val defaultChannelId: String = "cekat_default",
@@ -48,16 +50,24 @@ data class PushClientConfiguration(
     val analyticsEnabled: Boolean = true,
     val attributionEnabled: Boolean = true,
     val automaticPageTrackingEnabled: Boolean = true,
+    /**
+     * False runs the SDK for event tracking only: no Firebase token, notification channels or notification
+     * handling, and the notification settings above are not required. Turning it on later enrolls the same
+     * installation for push.
+     */
+    val pushEnabled: Boolean = true,
 ) {
     fun validate(runtimeApplicationId: String, debugBuild: Boolean) {
         require(applicationId == runtimeApplicationId) { "configured application ID does not match runtime package" }
         require(appKey.matches(Regex("[A-Za-z0-9_-]+"))) { "app key must be a URL path segment" }
         require(sdkKey.isNotBlank() && sdkKey.none { it == '\r' || it == '\n' }) { "SDK key is required" }
-        require(smallNotificationIcon != 0) { "small notification icon is required" }
-        require(launchActivityClassName.isNotBlank()) { "explicit launch Activity is required" }
-        require(channels.isNotEmpty() && channels.map { it.id }.distinct().size == channels.size &&
-            channels.all { it.id.isNotBlank() && it.name.isNotBlank() } && channels.any { it.id == defaultChannelId }) {
-            "configure unique notification channels including the default channel"
+        if (pushEnabled) {
+            require(smallNotificationIcon != 0) { "small notification icon is required" }
+            require(launchActivityClassName.isNotBlank()) { "explicit launch Activity is required" }
+            require(channels.isNotEmpty() && channels.map { it.id }.distinct().size == channels.size &&
+                channels.all { it.id.isNotBlank() && it.name.isNotBlank() } && channels.any { it.id == defaultChannelId }) {
+                "configure unique notification channels including the default channel"
+            }
         }
         val uri = try { URI(baseUrl) } catch (error: URISyntaxException) {
             throw IllegalArgumentException("invalid API URL", error)
@@ -99,9 +109,15 @@ data class PushClientConfiguration(
 
 enum class InitializationStatus { NOT_INITIALIZED, READY, FAILED, CLOSED }
 enum class ProviderStatus { UNAVAILABLE, FETCHING, READY, FAILED }
-enum class AssociationStatus { ANONYMOUS, REGISTERING, IDENTIFIED, UNREGISTERED, FAILED }
+enum class AssociationStatus { ANONYMOUS, REGISTERING, IDENTIFIED, FAILED }
 enum class SyncStatus { IDLE, SYNCING, SYNCED, FAILED }
-enum class PushErrorCode { CONFIGURATION, PROVIDER, AUTHENTICATION, NETWORK, SERVER, CONFLICT, INVALID_RESPONSE, INVALID_PAYLOAD, DISPLAY, PERMISSION, LOGOUT }
+/**
+ * [APPLICATION_ID_NOT_REGISTERED]: the app in Cekat has no Android package name. [APPLICATION_ID_MISMATCH]: it has a
+ * different one than [PushClientConfiguration.applicationId]. Either way the SDK does nothing, event tracking included,
+ * until the package name is fixed in Cekat; the next sync then succeeds without an app update.
+ */
+enum class PushErrorCode { CONFIGURATION, PROVIDER, AUTHENTICATION, NETWORK, SERVER, CONFLICT, INVALID_RESPONSE, INVALID_PAYLOAD, DISPLAY, PERMISSION, LOGOUT,
+    APPLICATION_ID_NOT_REGISTERED, APPLICATION_ID_MISMATCH }
 data class PushError(val code: PushErrorCode, val operation: String, val httpStatus: Int? = null)
 enum class ChannelState { ENABLED, DISABLED, UNKNOWN }
 enum class NotificationAuthorization { NOT_DETERMINED, AUTHORIZED, DENIED }
@@ -132,7 +148,6 @@ interface PushClient {
     suspend fun identify(identity: PushIdentity): PushState
     suspend fun identify(tokenProvider: IdentityTokenProvider): PushState
     suspend fun logout(): PushState
-    suspend fun unregister(): PushState
     suspend fun setPreferences(categories: Map<String, Boolean>): PushState
     suspend fun reportAction(metadata: Map<String, String> = emptyMap())
     suspend fun trackEvent(eventName: String, properties: Map<String, String> = emptyMap())

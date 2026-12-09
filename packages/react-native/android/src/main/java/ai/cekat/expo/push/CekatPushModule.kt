@@ -43,7 +43,6 @@ class CekatPushModule : Module() {
     AsyncFunction("identify") Coroutine { identity: Map<String, Any?> -> bridge { adapter.identify(identity) } }
     AsyncFunction("identifyVerified") Coroutine { identityIdentifier: String -> bridge { adapter.identifyVerified(identityIdentifier) } }
     AsyncFunction("logout") Coroutine { -> bridge { adapter.logout() } }
-    AsyncFunction("unregister") Coroutine { -> bridge { adapter.unregister() } }
     AsyncFunction("refresh") Coroutine { -> bridge { adapter.refresh() } }
     AsyncFunction("getState") Coroutine { -> bridge { adapter.getState() } }
     AsyncFunction("setPreferences") Coroutine { categories: Map<String, Boolean> -> bridge { adapter.setPreferences(categories) } }

@@ -137,6 +137,13 @@ class CekatPushAdapterTest {
         assertFailsWith<CekatPushAdapterException> { AdapterConfiguration.parse(app, config() + ("disableTrackDeviceInfo" to "true")) }
     }
 
+    @Test fun bridgeTrackingOnlyNeedsNoAndroidNotificationSettings() {
+        val trackingOnly = AdapterConfiguration.parse(app, config() - "android" + ("pushEnabled" to false)).native
+        assertFalse(trackingOnly.pushEnabled)
+        assertTrue(AdapterConfiguration.parse(app, config()).native.pushEnabled)
+        assertFailsWith<CekatPushAdapterException> { AdapterConfiguration.parse(app, config() + ("pushEnabled" to "false")) }
+    }
+
     @Test fun bridgeParsesCollectionFlagsBeforeBootstrap() {
         val defaults = AdapterConfiguration.parse(app, config() - "analyticsEnabled" - "attributionEnabled").native
         assertTrue(defaults.analyticsEnabled); assertTrue(defaults.attributionEnabled); assertTrue(defaults.automaticPageTrackingEnabled)
@@ -178,54 +185,6 @@ class CekatPushAdapterTest {
         val restarted = create()
         assertEquals("synced", restarted.initializeFromResources()!!["sync"])
         assertOmitted(http.calls.last().body!!.getJSONObject("push"))
-    }
-
-    @Test fun resourceBootstrapDoesNotUndoPersistentUnregister() = runTest {
-        val http = Http()
-        val dispatcher = UnconfinedTestDispatcher(testScheduler)
-        val source = app.resources
-        val androidConfig = JSONObject(config()["android"] as Map<*, *>).put("notificationColor", JSONObject.NULL)
-        val resourceJson = JSONObject(config()).put("android", androidConfig)
-            .put("eventMetadataKeys", JSONArray(listOf("order_number"))).toString()
-        val resources = object : Resources(source.assets, source.displayMetrics, source.configuration) {
-            override fun getIdentifier(name: String, defType: String?, defPackage: String?): Int =
-                if (name == "cekat_push_configuration" && defType == "string") -1 else source.getIdentifier(name, defType, defPackage)
-            override fun getString(id: Int): String = if (id == -1) resourceJson else source.getString(id)
-        }
-        val wrapped = object : ContextWrapper(app) {
-            override fun getApplicationContext() = this
-            override fun getResources() = resources
-        }
-        fun create(): CekatPushAdapter {
-            val client = CekatPushClient(app, http, PushTokenSource { "fcm-token" }, clock, dispatcher, encryptionKey = { key }).also { clients.add(it) }
-            return CekatPushAdapter(wrapped, client, dispatcher, dispatcher).also { adapters.add(it) }
-        }
-        val first = create()
-        assertEquals("anonymous", first.initializeFromResources()!!["association"])
-        assertEquals("unregistered", first.unregister()["association"])
-        val count = http.calls.size
-        assertEquals("unregistered", first.initializeFromResources()!!["association"])
-        first.onNewToken("new-token"); assertEquals(count, http.calls.size)
-        first.disposeForTesting(); clients.last().close()
-        val restarted = create()
-        val disabled = restarted.initializeFromResources()!!
-        assertEquals("ready", disabled["initialization"]); assertEquals("unregistered", disabled["association"])
-        assertNull(disabled["installationId"])
-        restarted.onNewToken("replacement-token")
-        restarted.refresh()
-        val bootstrapCalls = http.calls.drop(count)
-        assertEquals(listOf("GET"), bootstrapCalls.map { it.method })
-        assertTrue(bootstrapCalls.single().url.endsWith("/config"))
-        val identified = restarted.identify(mapOf("displayName" to "Alice", "email" to "alice@example.com"))
-        assertEquals("identified", identified["association"])
-        val installationId = identified["installationId"]
-        assertEquals("unregistered", restarted.unregister()["association"])
-        assertEquals("unregistered", restarted.initializeFromResources()!!["association"])
-        val resumed = restarted.initialize(config())
-        assertEquals("identified", resumed["association"])
-        assertEquals(installationId, resumed["installationId"])
-        assertTrue(http.calls.last().url.endsWith("/installations/$installationId"))
-        assertEquals("PUT", http.calls.last().method)
     }
 
     @Test fun attachAcknowledgesGenerationOfQueuedState() = runTest {
@@ -272,36 +231,6 @@ class CekatPushAdapterTest {
         assertEquals("identified", identification.await()["association"])
         assertEquals(listOf("rejected-token", "replacement-token"), http.calls.filter { it.url.endsWith("/identity") }.map { it.body!!.getString("identity_token") })
         assertFailsWith<CekatPushAdapterException> { answer(sdk, invalidation, null) }
-    }
-
-    @Test fun pushOnlyUnregisterPreservesVerifiedProviderForAnalyticsRenewal() = runTest {
-        val http = Http()
-        val sdk = adapter(http, UnconfinedTestDispatcher(testScheduler))
-        sdk.initialize(config()); sdk.attach("test", events::add)
-        val identify = async(start = CoroutineStart.UNDISPATCHED) { sdk.identifyVerified("alice") }
-        answer(sdk, request(), "initial-token")
-        val identified = identify.await()
-        val installationId = identified["installationId"]
-        val providerGeneration = request()["generation"]
-        sdk.setAnalyticsEnabled(true)
-        assertEquals("unregistered", sdk.unregister()["association"])
-        clock.now = clock.now.plusSeconds(901)
-        val before = http.calls.size
-        val renewal = async(start = CoroutineStart.UNDISPATCHED) { sdk.refresh() }
-        val tokenRequest = request()
-        assertEquals("alice", tokenRequest["identityIdentifier"])
-        assertEquals(providerGeneration, tokenRequest["generation"])
-        assertFalse(renewal.isCompleted)
-        answer(sdk, tokenRequest, "renewed-token")
-        assertEquals("unregistered", renewal.await()["association"])
-        val requests = http.calls.drop(before)
-        val identity = requests.single { it.url.endsWith("/identity") }
-        assertTrue(identity.url.contains("/installations/$installationId/identity") && !identity.url.contains("/analytics/"))
-        assertEquals("renewed-token", identity.body!!.getString("identity_token"))
-        assertTrue(requests.none { it.method == "PUT" && it.url.endsWith("/installations/$installationId") })
-        val resumed = sdk.initialize(config())
-        assertEquals("identified", resumed["association"])
-        assertEquals(installationId, resumed["installationId"])
     }
 
     @Test fun scheduledNativeStateCollectorCannotCancelNewAccountTokenRequest() = runTest {
@@ -393,27 +322,6 @@ class CekatPushAdapterTest {
         val state = logout.await()
         assertEquals("anonymous", state["association"])
         assertEquals("synced", state["sync"])
-        assertNull(state["error"])
-        assertTrue(http.calls.any { it.method == "DELETE" })
-    }
-
-    @Test fun expiredVerifiedUnregisterRequestsRenewalUnderFreshAdapterGeneration() = runTest {
-        val http = Http()
-        val sdk = adapter(http, UnconfinedTestDispatcher(testScheduler))
-        sdk.initialize(config()); sdk.attach("test", events::add)
-        val identify = async(start = CoroutineStart.UNDISPATCHED) { sdk.identifyVerified("alice") }
-        answer(sdk, request()); identify.await()
-        val providerGeneration = request()["generation"]
-        val retired = events.last()["generation"]
-        clock.now = clock.now.plusSeconds(901)
-        val unregister = async(start = CoroutineStart.UNDISPATCHED) { sdk.unregister() }
-        val renewal = events.last { it["type"] == "identityTokenRequested" }
-        // The runtime rejects token requests that still carry the generation it retired for this command.
-        assertNotEquals(retired, renewal["generation"])
-        assertEquals(providerGeneration, renewal.data()["generation"])
-        answer(sdk, renewal.data())
-        val state = unregister.await()
-        assertEquals("unregistered", state["association"])
         assertNull(state["error"])
         assertTrue(http.calls.any { it.method == "DELETE" })
     }

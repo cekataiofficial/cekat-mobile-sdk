@@ -118,7 +118,8 @@ struct PushStoredInstallation: Codable, Sendable {
     var secret: String?
     var identityKey: String?
     var preferenceVersion: Int
-    // Optional for installations stored before the unregister marker was introduced.
+    /// Set while a logout is replacing this installation, so an interrupted logout never resumes the
+    /// old installation's push on its own. Optional for installations stored without it.
     var unregistered: Bool? = nil
 }
 

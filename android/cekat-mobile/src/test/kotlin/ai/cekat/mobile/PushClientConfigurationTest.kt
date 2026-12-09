@@ -55,4 +55,12 @@ class PushClientConfigurationTest {
         assertFailsWith<IllegalArgumentException> { validate(config.copy(launchActivityClassName = "")) }
     }
 
+    @Test fun trackingOnlyNeedsNoNotificationSettings() {
+        val trackingOnly = PushClientConfiguration(baseUrl = "https://api.example.com/v1", appKey = "app_customer",
+            sdkKey = "sdk_v1_customer", applicationId = "ai.cekat.customer", pushEnabled = false)
+        validate(trackingOnly)
+        validate(trackingOnly.copy(channels = emptyList()))
+        assertFailsWith<IllegalArgumentException> { validate(trackingOnly.copy(sdkKey = "")) }
+        assertFailsWith<IllegalArgumentException> { validate(trackingOnly.copy(pushEnabled = true)) }
+    }
 }

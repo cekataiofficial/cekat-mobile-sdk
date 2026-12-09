@@ -10,7 +10,6 @@ export interface NativePushModule {
   identify(identity: PushIdentity): Promise<unknown>;
   identifyVerified(identityIdentifier: string): Promise<unknown>;
   logout(): Promise<unknown>;
-  unregister(): Promise<unknown>;
   refresh(): Promise<unknown>;
   setPreferences(categories: Readonly<Record<string, boolean>>): Promise<unknown>;
   reportAction(metadata: Readonly<Record<string, string>>): Promise<void>;
@@ -103,7 +102,7 @@ export class PushRuntime {
     this.replacementStarted = false;
     return ++this.epoch;
   }
-  private async identityCommand(operation: () => Promise<unknown>, binding?: Omit<ProviderBinding, 'epoch'>, revoke?: 'logout' | 'unregister'): Promise<PushState> {
+  private async identityCommand(operation: () => Promise<unknown>, binding?: Omit<ProviderBinding, 'epoch'>, revoke?: 'logout'): Promise<PushState> {
     const epoch = this.cancelProvider();
     const lifecycle = this.lifecycle;
     const prior = this.identityRouting;
@@ -111,7 +110,7 @@ export class PushRuntime {
     const settled = new Promise<void>(resolve => { release = resolve; });
     this.identityRouting = prior.then(() => settled);
     let started = false;
-    let preserveProvider = revoke === 'unregister';
+    let preserveProvider = false;
     try {
       await this.connect();
       if (epoch !== this.epoch) throw new CekatPushBridgeError('identity_operation_cancelled');
@@ -130,8 +129,7 @@ export class PushRuntime {
       try {
         result = await operation();
         if (lifecycle === this.lifecycle) {
-          if (revoke === 'logout') this.nativeProvider = undefined;
-          else if (revoke !== 'unregister') this.nativeProvider = binding;
+          this.nativeProvider = revoke === 'logout' ? undefined : binding;
         }
       } catch (error) {
         // These native validation failures occur before either adapter changes identity.
@@ -149,9 +147,6 @@ export class PushRuntime {
       if (epoch === this.epoch) {
         if (!started) this.provider = this.nativeProvider && { ...this.nativeProvider, epoch };
         else if (revoke && !preserveProvider) this.provider = undefined;
-        if (revoke === 'unregister' && preserveProvider && this.nativeGeneration === this.replacementGeneration && this.replacementGeneration) {
-          this.retiredGenerations.delete(this.replacementGeneration);
-        }
         this.replacingIdentity = false;
         this.replacementStarted = false;
       }
@@ -260,7 +255,6 @@ export class PushRuntime {
     return this.identityCommand(() => this.native.identifyVerified(binding.identityIdentifier), binding);
   }
   logout(): Promise<PushState> { return this.identityCommand(() => this.native.logout(), undefined, 'logout'); }
-  unregister(): Promise<PushState> { return this.identityCommand(() => this.native.unregister(), undefined, 'unregister'); }
   async refresh(): Promise<PushState> {
     return stateFromWire(await this.command(() => this.native.refresh()));
   }

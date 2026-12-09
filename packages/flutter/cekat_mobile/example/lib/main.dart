@@ -156,7 +156,7 @@ class _PushExampleState extends State<PushExample> with WidgetsBindingObserver {
       TextField(controller: email, decoration: const InputDecoration(labelText: 'Asserted email (optional)')),
       TextField(controller: phone, decoration: const InputDecoration(labelText: 'Asserted phone (optional)')),
       TextField(controller: session, obscureText: true, decoration: const InputDecoration(labelText: 'Authenticated host session (memory only)')),
-      Wrap(spacing: 8, children: [button('Asserted login', () => push.identify(CekatIdentity(displayName: displayName.text, email: email.text.isEmpty ? null : email.text, phone: phone.text.isEmpty ? null : phone.text))), button('Verified login', verified), button('Logout', () async { final result = await push.logout(); session.clear(); return result; }), button('Unregister', push.unregister)]),
+      Wrap(spacing: 8, children: [button('Asserted login', () => push.identify(CekatIdentity(displayName: displayName.text, email: email.text.isEmpty ? null : email.text, phone: phone.text.isEmpty ? null : phone.text))), button('Verified login', verified), button('Logout', () async { final result = await push.logout(); session.clear(); return result; })]),
       TextField(controller: category, decoration: const InputDecoration(labelText: 'Preference category')),
       SwitchListTile(title: const Text('Category enabled'), value: enabled, onChanged: (v) => setState(() => enabled = v)),
       button('Set preferences', () => push.setPreferences({category.text: enabled})),

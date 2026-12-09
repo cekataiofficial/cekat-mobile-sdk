@@ -172,6 +172,8 @@ private struct AdapterRecordedEvent: Sendable {
         let mapped = try CekatAdapterWire.state(state, operation: "refresh", observedAt: nil)
         #expect(mapped["provider"] as? String == "waiting_for_apns")
         #expect(mapped["sync"] as? String == "failed")
+        let trackingOnly = try CekatAdapterWire.state(PushState(provider: .unavailable), operation: "refresh", observedAt: nil)
+        #expect(trackingOnly["provider"] as? String == "unavailable")
         let error = try #require(mapped["error"] as? [String: Any])
         #expect(error["httpStatus"] as? Int == 401)
         #expect(error["nativeCode"] as? String == "installation_secret_invalid")
@@ -200,6 +202,17 @@ private struct AdapterRecordedEvent: Sendable {
         optedOut["disableTrackDeviceInfo"] = 1
         #expect(throws: CekatPushAdapterError.self) {
             try CekatAdapterConfiguration(optedOut, applicationIdentifier: "dev.test", debugBuild: true)
+        }
+    }
+    @Test func bridgePushOptionDefaultsOnAndValidatesBoolean() throws {
+        let config: [String: Any] = ["baseUrl": "https://api.example.com", "appKey": "app", "sdkKey": "sdk"]
+        #expect(try CekatAdapterConfiguration(config, applicationIdentifier: "dev.test", debugBuild: true).native.pushEnabled)
+        var trackingOnly = config
+        trackingOnly["pushEnabled"] = false
+        #expect(try !CekatAdapterConfiguration(trackingOnly, applicationIdentifier: "dev.test", debugBuild: true).native.pushEnabled)
+        trackingOnly["pushEnabled"] = "false"
+        #expect(throws: CekatPushAdapterError.self) {
+            try CekatAdapterConfiguration(trackingOnly, applicationIdentifier: "dev.test", debugBuild: true)
         }
     }
     @Test func resolvedTokenCannotEscapeAfterSynchronousAccountTransition() async throws {

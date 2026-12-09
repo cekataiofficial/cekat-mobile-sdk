@@ -71,7 +71,7 @@ public actor CekatPushClient: PushClient {
     private var consentDirty = false
     /// The newest consent write. Each write waits for the previous one, so the server applies them in order.
     private var consentWrite: Task<Void, any Error>?
-    /// Provider validation and remote-notification registration ran; an unregistered launch skips them.
+    /// Provider validation and remote-notification registration ran; a launch after an interrupted logout skips them.
     private var providerReady = false
     private var pageTrackingStarted = false
     private var appConfigurationTask: Task<Void, Never>?
@@ -162,7 +162,7 @@ public actor CekatPushClient: PushClient {
     private func initialize(_ configuration: PushClientConfiguration, automatic: Bool) async throws -> PushState {
         if let existing = self.configuration {
             guard existing == configuration else { throw PushFailure.configurationChanged }
-            // An unregistered launch is ready without provider setup; resuming it runs the full path below.
+            // A launch paused by an interrupted logout is ready without provider setup; resuming it runs the full path below.
             if current.initialization == .ready, appID != nil, providerReady {
                 if !registrationEnabled && !automatic {
                     guard var stored = installation else { throw PushFailure.storage }
@@ -211,14 +211,22 @@ public actor CekatPushClient: PushClient {
                 await platform.startAutomaticPageTracking(self)
             }
             if !registrationEnabled {
-                // Push is off, so readiness needs no network. Analytics fetches the app ID on its own.
-                update(initialization: .ready, association: .unregistered, synchronization: .idle, error: .some(nil))
+                // A logout was interrupted before it finished, so push stays paused until the app
+                // initializes explicitly. Readiness needs no network; analytics fetches the app ID on its own.
+                update(initialization: .ready, association: .pending,
+                       provider: configuration.pushEnabled ? nil : .unavailable, synchronization: .idle, error: .some(nil))
                 loadAnalyticsAppID()
                 return current
             }
             let config = try await appConfiguration(configuration, epoch: epoch)
             appID = config.app_id
             if analyticsEnabled || attributionEnabled || consentDirty { scheduleAnalytics() }
+            if !configuration.pushEnabled {
+                // Tracking only: the server's iOS delivery is ignored, so neither APNs nor Firebase is needed.
+                providerReady = true
+                update(initialization: .ready, provider: .unavailable, error: .some(nil))
+                return await refresh()
+            }
             try await platform.validateProvider(config.ios_delivery)
             try check(epoch)
             if config.ios_delivery == .apns {
@@ -245,10 +253,12 @@ public actor CekatPushClient: PushClient {
         let request = try Self.request(configuration, app: configuration.appKey, suffix: "config", method: "GET", sdk: true)
         let response = try await send(request, epoch: epoch, statuses: [200])
         let config: PushAppConfiguration = try Self.decode(response)
-        guard config.ios_bundle_id == configuration.applicationIdentifier, config.sdk_key_version > 0 else { throw PushFailure.invalidResponse }
+        guard config.sdk_key_version > 0 else { throw PushFailure.invalidResponse }
+        guard let registered = config.ios_bundle_id, !registered.isEmpty else { throw PushFailure.applicationIDNotRegistered }
+        guard registered == configuration.applicationIdentifier else { throw PushFailure.applicationIDMismatch }
         return config
     }
-    /// While unregistered, analytics and consent still need the app ID. It loads in the background so
+    /// While push is paused after an interrupted logout, analytics and consent still need the app ID. It loads in the background so
     /// readiness never waits on the network, and refresh retries it while it is missing.
     private func loadAnalyticsAppID() {
         guard appID == nil, appConfigurationTask == nil, let configuration,
@@ -258,8 +268,14 @@ public actor CekatPushClient: PushClient {
     }
     private func finishAnalyticsAppID(_ configuration: PushClientConfiguration, epoch: UInt64) async {
         defer { appConfigurationTask = nil }
-        guard let config = try? await appConfiguration(configuration, epoch: epoch), appID == nil,
-              self.configuration == configuration else { return }
+        let config: PushAppConfiguration
+        do { config = try await appConfiguration(configuration, epoch: epoch) }
+        catch let failure as PushFailure where failure == .applicationIDNotRegistered || failure == .applicationIDMismatch {
+            // Anything else is retried quietly by the next refresh; this one needs a change in Cekat, so say so.
+            if generation == epoch, self.configuration == configuration { update(error: .some(failure)) }
+            return
+        } catch { return }
+        guard appID == nil, self.configuration == configuration else { return }
         appID = config.app_id
         update()
         scheduleAnalytics()
@@ -319,66 +335,8 @@ public actor CekatPushClient: PushClient {
     }
 
     /// Deletes the old installation, rotates all local credentials, then enrolls anonymously even offline.
-    /// A push opt-out from unregister carries over to the fresh installation.
-    public func logout() async -> PushState { await removeInstallation(registerAnonymous: true) }
-    /// Stops registration for this client until initialize or identify explicitly resumes it.
-    /// Only the server's confirmation commits the opt-out; a failure leaves push enrolled for a retry.
-    public func unregister() async -> PushState {
-        guard let configuration else { update(error: .some(.notInitialized)); return current }
-        let epoch = generation
-        // Automatic refreshes hold off while the server is asked.
-        registrationEnabled = false
-        operation?.cancel()
-        syncRevision &+= 1
-        do {
-            if try storedInstallation().secret != nil {
-                // An offline launch has no app ID yet, and the server still has to be told.
-                let app: UUID
-                if let appID { app = appID }
-                else { app = try await appConfiguration(configuration, epoch: epoch).app_id }
-                try await deletePushRegistration(configuration, appID: app, epoch: epoch)
-            }
-            guard generation == epoch else { throw PushFailure.cancelled }
-            var stored = try storedInstallation()
-            try storage.saveDedupe([])
-            dedupe.removeAll()
-            stored.unregistered = true
-            try storage.saveInstallation(stored)
-            installation = stored
-            closeOpenObservers()
-            synchronizedDevice = nil
-            update(association: .unregistered, synchronization: .idle, error: .some(nil))
-        } catch {
-            // A newer identity command owns the registration state from here.
-            guard generation == epoch else { return current }
-            registrationEnabled = installation?.unregistered != true
-            update(synchronization: .failed, error: .some(Self.failure(error)))
-        }
-        return current
-    }
-    /// A session the server no longer accepts is renewed once. Renewal replaces an installation the
-    /// server rejected, so each attempt targets whichever installation is current.
-    private func deletePushRegistration(_ configuration: PushClientConfiguration, appID: UUID, epoch: UInt64) async throws {
-        for attempt in 0...1 {
-            let bearer = try await ensureSession(nil, epoch: epoch)
-            let id = try storedInstallation().id
-            let request = try Self.request(configuration, app: appID.uuidString.lowercased(),
-                suffix: "installations/\(id.uuidString.lowercased())", method: "DELETE", bearer: bearer)
-            do {
-                _ = try await send(request, epoch: epoch, statuses: [204])
-                return
-            } catch let failure as PushFailure {
-                switch failure {
-                case .http(statusCode: 401, code: "unauthorized"), .http(statusCode: 404, code: "installation_not_found"):
-                    guard attempt == 0 else { throw failure }
-                    session = nil
-                    sessionExpiresAt = nil
-                default: throw failure
-                }
-            }
-        }
-    }
-    private func removeInstallation(registerAnonymous: Bool) async -> PushState {
+    public func logout() async -> PushState { await removeInstallation() }
+    private func removeInstallation() async -> PushState {
         guard let configuration else { update(error: .some(.notInitialized)); return current }
         // Reject a drifted provider before the revocation epoch is captured so logout still
         // rotates local credentials even when the old account cannot be remotely renewed.
@@ -386,12 +344,11 @@ public actor CekatPushClient: PushClient {
         let oldSession = session
         let revocationIdentityRevision = identityRevision
         let oldExpiry = sessionExpiresAt
-        // Signing out replaces the account, not the push opt-out: only initialize or identify resumes push.
-        let enroll = registerAnonymous && installation?.unregistered != true
         invalidateOperations()
         let epoch = generation
         registrationEnabled = false
         do {
+            // Until the old installation is replaced, an interrupted logout never resumes its push on its own.
             guard var stored = installation else { throw PushFailure.storage }
             stored.unregistered = true
             try storage.saveInstallation(stored)
@@ -412,7 +369,7 @@ public actor CekatPushClient: PushClient {
                     if let existing = validSession() { bearer = existing }
                     else { bearer = try await ensureSession(nil, epoch: epoch) }
                     guard installation?.id == stored.id else { throw PushFailure.cancelled }
-                    // scope=installation revokes the installation and also unregisters its push.
+                    // scope=installation revokes the installation and also stops its push.
                     var request = try Self.request(configuration, app: appID.uuidString.lowercased(),
                                                    suffix: "installations/\(stored.id.uuidString.lowercased())", method: "DELETE", bearer: bearer,
                                                    query: [URLQueryItem(name: "scope", value: "installation")])
@@ -438,16 +395,16 @@ public actor CekatPushClient: PushClient {
         sessionReady = false
         renewal?.task.cancel()
         renewal = nil
-        registrationEnabled = enroll
+        registrationEnabled = true
         do {
             try storage.saveDedupe([])
             dedupe.removeAll()
-            let fresh = PushStoredInstallation(id: UUID(), secret: nil, identityKey: nil, preferenceVersion: 0, unregistered: !enroll)
+            let fresh = PushStoredInstallation(id: UUID(), secret: nil, identityKey: nil, preferenceVersion: 0)
             try storage.saveInstallation(fresh)
             installation = fresh
-            update(association: enroll ? .pending : .unregistered, synchronization: .idle, error: .some(nil))
+            update(association: .pending, synchronization: .idle, error: .some(nil))
             if analyticsEnabled || attributionEnabled || consentDirty { scheduleAnalytics() }
-            if enroll { _ = await refresh() }
+            _ = await refresh()
             if let deletionFailure { update(error: .some(deletionFailure)) }
         } catch {
             registrationEnabled = false
@@ -484,6 +441,16 @@ public actor CekatPushClient: PushClient {
     }
     private func synchronize(_ epoch: UInt64, revision: UInt64) async {
         do {
+            if configuration?.pushEnabled == false {
+                // Tracking only: keep the installation session and identity current without a device token.
+                _ = try await ensureSession(nil, epoch: epoch)
+                try check(epoch)
+                guard syncRevision == revision else { return }
+                update(association: identity == nil ? .anonymous : .identified, provider: .unavailable,
+                       synchronization: .synced, error: .some(nil))
+                if analyticsEnabled || attributionEnabled || consentDirty { scheduleAnalytics() }
+                return
+            }
             let device = try await device(epoch)
             try check(epoch)
             guard syncRevision == revision else { return }
@@ -1197,7 +1164,7 @@ public actor CekatPushClient: PushClient {
             let after = await platform.authorization()
             try check(epoch)
             update(authorization: after.status, display: after.display, error: .some(nil))
-            await platform.registerForRemoteNotifications()
+            if configuration?.pushEnabled != false { await platform.registerForRemoteNotifications() }
             try check(epoch)
             _ = await refresh()
             return granted ? .granted : .denied
@@ -1227,6 +1194,7 @@ public actor CekatPushClient: PushClient {
         return await open(payload, actionIdentifier: actionIdentifier)
     }
     private func receive(_ payload: NotificationPayload) async {
+        guard configuration?.pushEnabled != false else { return }
         guard configuration != nil, installation != nil else { update(error: .some(.notInitialized)); return }
         guard (try? ensureSignedIdentity()) != nil, registrationEnabled else { return }
         let epoch = generation
@@ -1237,7 +1205,7 @@ public actor CekatPushClient: PushClient {
     func receiveForwarded(_ payload: NotificationPayload, expectedGeneration: UInt64? = nil, expectedInstallationID: UUID? = nil) {
         guard expectedGeneration == nil || expectedGeneration == generation,
               expectedInstallationID == nil || expectedInstallationID == installation?.id else { return }
-        guard configuration != nil, installation != nil else { return }
+        guard configuration != nil, configuration?.pushEnabled != false, installation != nil else { return }
         guard (try? ensureSignedIdentity()) != nil, registrationEnabled else { return }
         let epoch = generation
         if let event = reserve(type: "notification_received", payload: payload), sessionReady,
@@ -1253,6 +1221,7 @@ public actor CekatPushClient: PushClient {
     }
     private func open(_ payload: NotificationPayload, actionIdentifier: String?, awaitReporting: Bool = true) async -> NotificationOpen? {
         guard configuration != nil else { update(error: .some(.notInitialized)); return nil }
+        guard configuration?.pushEnabled != false else { return nil }
         guard (try? ensureSignedIdentity()) != nil else { return nil }
         // Pre-enrollment taps are returned to the host only, never replayed into a later account.
         guard registrationEnabled, sessionReady else { return NotificationOpen(payload: payload, actionIdentifier: actionIdentifier) }

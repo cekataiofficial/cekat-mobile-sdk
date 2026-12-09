@@ -50,9 +50,26 @@ internal class PushNotifications(private val context: Context, private val clock
     fun validate(config: PushClientConfiguration) {
         config.validate(context.packageName,
             context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0)
+        if (!config.pushEnabled) return
         context.resources.getResourceName(config.smallNotificationIcon)
         val activity = context.packageManager.getActivityInfo(ComponentName(context.packageName, config.launchActivityClassName), 0)
         require(activity.enabled && activity.packageName == context.packageName) { "launch Activity must belong to this app and be enabled" }
+    }
+    /**
+     * Tracking-only apps may own FCM through their own messaging service. Android delivers each
+     * message to one service only, so Cekat's is disabled while push is off and restored after.
+     */
+    fun setMessagingServiceEnabled(enabled: Boolean) {
+        val component = ComponentName(context, CekatFirebaseMessagingService::class.java)
+        val target = if (enabled) PackageManager.COMPONENT_ENABLED_STATE_DEFAULT else PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+        try {
+            val packages = context.packageManager
+            if (packages.getComponentEnabledSetting(component) != target)
+                packages.setComponentEnabledSetting(component, target, PackageManager.DONT_KILL_APP)
+        } catch (_: IllegalArgumentException) {
+            // The host removed the service from its manifest (tools:node="remove").
+        } catch (_: SecurityException) {
+        }
     }
     fun createChannels(config: PushClientConfiguration) {
         if (Build.VERSION.SDK_INT >= 26) manager.createNotificationChannels(config.channels.map {
@@ -124,7 +141,7 @@ internal class PushNotifications(private val context: Context, private val clock
             val rich = builder().setLargeIcon(bitmap).setStyle(NotificationCompat.BigPictureStyle()
                 .bigPicture(bitmap).bigLargeIcon(null as Bitmap?).also { style -> body?.let { style.setSummaryText(it) } })
             // Only replace a notification that is still showing: never resurrect one the user dismissed
-            // or one removed by logout, identity change or unregister.
+            // or one removed by logout or identity change.
             synchronized(postLock) {
                 if (manager.activeNotifications.any { it.tag == tag && it.id == 0 })
                     NotificationManagerCompat.from(context).notify(tag, 0, rich.build())

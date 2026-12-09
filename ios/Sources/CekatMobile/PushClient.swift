@@ -36,10 +36,14 @@ public struct PushClientConfiguration: Codable, Equatable, Sendable {
     public let analyticsEnabled: Bool
     public let attributionEnabled: Bool
     public let automaticPageTrackingEnabled: Bool
+    /// False runs the SDK for event tracking only: no APNs or Firebase setup, remote-notification
+    /// registration or notification handling. Turning it on later enrolls the same installation for push.
+    public let pushEnabled: Bool
 
     public init(baseURL: URL, appKey: String, sdkKey: String, applicationIdentifier: String,
                 disableTrackDeviceInfo: Bool = false, analyticsEnabled: Bool = true,
-                attributionEnabled: Bool = true, automaticPageTrackingEnabled: Bool = true) {
+                attributionEnabled: Bool = true, automaticPageTrackingEnabled: Bool = true,
+                pushEnabled: Bool = true) {
         self.baseURL = baseURL
         self.appKey = appKey
         self.sdkKey = sdkKey
@@ -48,11 +52,12 @@ public struct PushClientConfiguration: Codable, Equatable, Sendable {
         self.analyticsEnabled = analyticsEnabled
         self.attributionEnabled = attributionEnabled
         self.automaticPageTrackingEnabled = automaticPageTrackingEnabled
+        self.pushEnabled = pushEnabled
     }
 
     private enum CodingKeys: String, CodingKey {
         case baseURL, appKey, sdkKey, applicationIdentifier, disableTrackDeviceInfo
-        case analyticsEnabled, attributionEnabled, automaticPageTrackingEnabled
+        case analyticsEnabled, attributionEnabled, automaticPageTrackingEnabled, pushEnabled
     }
 
     public init(from decoder: Decoder) throws {
@@ -65,6 +70,7 @@ public struct PushClientConfiguration: Codable, Equatable, Sendable {
         analyticsEnabled = try values.decodeIfPresent(Bool.self, forKey: .analyticsEnabled) ?? true
         attributionEnabled = try values.decodeIfPresent(Bool.self, forKey: .attributionEnabled) ?? true
         automaticPageTrackingEnabled = try values.decodeIfPresent(Bool.self, forKey: .automaticPageTrackingEnabled) ?? true
+        pushEnabled = try values.decodeIfPresent(Bool.self, forKey: .pushEnabled) ?? true
     }
 
     public func validate(runtimeApplicationIdentifier: String, debugBuild: Bool) throws {
@@ -108,8 +114,9 @@ public enum PushConfigurationError: Error, Equatable, Sendable {
     case applicationIdentifierMismatch, insecureAPIURL, invalidAPIURL, invalidSDKCredentials
 }
 public enum PushInitializationStatus: String, Codable, Sendable { case uninitialized, ready, failed }
-public enum PushAssociationStatus: String, Codable, Sendable { case anonymous, pending, identified, unregistered }
-public enum PushProviderStatus: String, Codable, Sendable { case waitingForAPNs, fetching, ready, failed }
+public enum PushAssociationStatus: String, Codable, Sendable { case anonymous, pending, identified }
+/// `unavailable` means push is off for this configuration (`pushEnabled` is false).
+public enum PushProviderStatus: String, Codable, Sendable { case unavailable, waitingForAPNs, fetching, ready, failed }
 public enum PushSyncStatus: String, Codable, Sendable { case idle, syncing, synced, failed }
 public enum PushAuthorizationStatus: String, Codable, Sendable {
     case notDetermined = "not_determined", authorized, denied, provisional, restricted
@@ -122,6 +129,10 @@ public enum PushDisplayCapability: String, Codable, Sendable {
 public enum PushFailure: Error, Equatable, Sendable {
     case notInitialized, configurationChanged, storage, providerNotConfigured, waitingForAPNs
     case provider, permission, network, invalidResponse, invalidMetadata, invalidPreferences, cancelled
+    /// The app in Cekat has no iOS bundle ID (`applicationIDNotRegistered`), or a different one than
+    /// `applicationIdentifier` (`applicationIDMismatch`). Either way the SDK does nothing, event tracking included, until
+    /// the bundle ID is fixed in Cekat; the next `initialize`, usually the next launch, then succeeds without an app update.
+    case applicationIDNotRegistered, applicationIDMismatch
     case http(statusCode: Int, code: String?)
 }
 
@@ -174,7 +185,6 @@ public protocol PushClient: Sendable {
     func identify(_ identity: PushIdentity) async -> PushState
     func identify(tokenProvider: any IdentityTokenProvider) async -> PushState
     func logout() async -> PushState
-    func unregister() async -> PushState
     func setPreferences(_ categories: [String: Bool]) async -> PushState
     func trackEvent(_ name: String, properties: [String: String]) async throws
     func trackPage(_ pageName: String) async throws

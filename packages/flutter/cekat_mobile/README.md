@@ -4,9 +4,11 @@ Flutter plugin for the Cekat native push SDK. Dart calls use generated private P
 
 ## Installation
 
-Add it with `flutter pub add cekat_mobile`. Requires Dart >=3.12, Flutter >=3.44, Android API24+ / Java17, and iOS15+. Do not install this adapter alongside another Cekat runtime consumer or a competing messaging owner (including firebase_messaging). Android uses the core's messaging service, never an additional service. iOS installs the core's retained forwarding delegate. Enable Push Notifications and remote-notification background mode in the iOS host.
+Add it with `flutter pub add cekat_mobile`. Requires Dart >=3.12, Flutter >=3.44, Android API24+ / Java17, and iOS15+. Do not install this adapter alongside another Cekat runtime consumer, or, with push on, a competing messaging owner (including firebase_messaging). Android uses the core's messaging service, never an additional service. iOS installs the core's retained forwarding delegate. Enable Push Notifications and remote-notification background mode in the iOS host.
 
 The iOS background delegate recognizes the supported flat payload shape, not a unique sender marker. An unrelated notification with the same shape can also be claimed; hosts that need shared background notification routing must arrange a single native owner and forward selectively.
+
+**Event tracking only:** pass `pushEnabled: false` in `CekatPushConfiguration`. The Firebase, notification icon, push capability and APNs/FCM steps below are then not needed, and other messaging plugins such as `firebase_messaging` can be used alongside: on Android the core disables its messaging service, and on iOS the plugin hands the notification delegate back, never claims background notifications and adds no presentation options. Until the first `initialize` on a fresh install, iOS still forwards through the plugin's delegate, passing every callback on to the app's delegate. Turning push on in a later app version enrolls the same installation.
 
 On Android the plugin resolves the native core, `ai.cekat:cekat-mobile`, from Maven Central at the plugin's own version; the app needs only the `mavenCentral()` repository, which Flutter projects include. To build against an SDK checkout instead, include its module as `:cekat-mobile-core` in the host's `settings.gradle(.kts)`, as the example does; the plugin uses that project whenever it exists:
 
@@ -66,18 +68,17 @@ await push.identifyVerified(
   identityToken: authenticatedBackendTokenProvider,
   invalidateIdentityToken: authenticatedBackendTokenInvalidator,
 );
-await push.setPreferences({'marketing': false});
+await push.setPreferences({'marketing': false}); // {'*': false} turns all notifications off
 await push.reportAction({'action': 'opened'});
 await push.refresh();
 final current = await push.getState();
 await push.logout();
-await push.unregister();
 await push.detach();
 ```
 
-Subscribe before initialization to observe initial state; notification opens also retain a bounded FIFO32 runtime queue until an open subscriber attaches. Both native and runtime queues clear on canonical native generation changes and local identity/lifecycle transitions. A single native event connection is established before every command, with Dart provider handlers registered before verified identity begins. Transition epochs prevent an identity call awaiting connection from superseding a later account/logout, and detach/reconnect operations are gated. Native configuration is immutable for a running installation adapter; changed configurations fail. Verified callbacks should capture an immutable authenticated account/session; never produce tokens from mutable global account state. Invalidation is awaited before the core requests its one replacement token. Logout/unregister/provider replacement/detach cancel requests; stale replies fail closed. Runtime `errors` exposes callback/bridge failures; native operational failures retain sanitized `code`, `operation`, `httpStatus`, and `nativeCode` in typed state. PlatformException contains sanitized bridge/configuration failures. Tokens and request credentials are never persisted by the Dart adapter.
+Subscribe before initialization to observe initial state; notification opens also retain a bounded FIFO32 runtime queue until an open subscriber attaches. Both native and runtime queues clear on canonical native generation changes and local identity/lifecycle transitions. A single native event connection is established before every command, with Dart provider handlers registered before verified identity begins. Transition epochs prevent an identity call awaiting connection from superseding a later account/logout, and detach/reconnect operations are gated. Native configuration is immutable for a running installation adapter; changed configurations fail. Verified callbacks should capture an immutable authenticated account/session; never produce tokens from mutable global account state. Invalidation is awaited before the core requests its one replacement token. Logout/provider replacement/detach cancel requests; stale replies fail closed. Runtime `errors` exposes callback/bridge failures; native operational failures retain sanitized `code`, `operation`, `httpStatus`, and `nativeCode` in typed state. PlatformException contains sanitized bridge/configuration failures. Tokens and request credentials are never persisted by the Dart adapter.
 
-Await `logout()` before revoking/deleting the host login session: an expired native association session may need the captured identity provider to renew for remote revocation. Logout/unregister cancel old in-flight replies and clear opens immediately. Logout clears the provider when settled unless a replacement identity has taken ownership. Unregister affects push registration only; the provider remains available for verified analytics session renewal after success or failure. Detach or identity replacement also ends the old provider's ownership. Native operational remote failures remain visible in returned state; Future completion alone is not proof of remote revocation.
+Await `logout()` before revoking/deleting the host login session: an expired native association session may need the captured identity provider to renew for remote revocation. Logout cancels old in-flight replies and clears opens immediately. Logout clears the provider when settled unless a replacement identity has taken ownership. Detach or identity replacement also ends the old provider's ownership. Native operational remote failures remain visible in returned state; Future completion alone is not proof of remote revocation.
 
 All state dimensions and platform fields are typed: initialization/provider/association/sync, authorization/display/channel states, IDs, preference version and observedAt. Permission returns granted/denied/notRequired. Notification raw deep links are not parsed or navigated. `eventMetadataKeys` selects up to16 unique metadata keys synchronously in native handling. Native notifications do not wait for Flutter; opens buffer FIFO32 (drop oldest), scoped to the native identity/install generation. There is no payload-equality dedupe or background Dart requirement. Cancel public Stream subscriptions yourself; `detach` disconnects runtime callbacks without closing the native SDK and later API calls reconnect.
 
@@ -87,9 +88,9 @@ On iOS the plugin automatically attempts native bootstrap from the `CekatPushCon
 
 ## Activity, attribution and navigation
 
-Analytics and install attribution are independently enabled by default, including before push permission or token registration. Configure `analyticsEnabled: false` and/or `attributionEnabled: false` to opt out from the start. The corresponding `await push.setAnalyticsEnabled(false)` and `await push.setAttributionEnabled(false)` controls stop collection and clear pending work; set true to resume. Unregistering push does not disable analytics. `disableTrackDeviceInfo: true` also applies to activity device information. Activity is best effort; completion means the native SDK accepted the operation, not that the server has delivered it.
+Analytics and install attribution are independently enabled by default, including before push permission or token registration. Configure `analyticsEnabled: false` and/or `attributionEnabled: false` to opt out from the start. The corresponding `await push.setAnalyticsEnabled(false)` and `await push.setAttributionEnabled(false)` controls stop collection and clear pending work; set true to resume. `disableTrackDeviceInfo: true` also applies to activity device information. Activity is best effort; completion means the native SDK accepted the operation, not that the server has delivered it.
 
-`unregister()` removes push registration without disabling analytics or attribution. Activity events are forwarded by Pushapp to Cekat Track and are not stored as activity in Pushapp; attribution is handled separately. Activity delivery requires a configured, available Track backend.
+Notification preferences, including the `*` switch that turns all notifications off, do not affect analytics or attribution. Activity events are forwarded by Pushapp to Cekat Track and are not stored as activity in Pushapp; attribution is handled separately. Activity delivery requires a configured, available Track backend.
 
 Set these same booleans in any native early-bootstrap configuration (`CekatPushConfiguration` Info.plist dictionary on iOS, `cekat_push_configuration` JSON resource on Android) and in Dart. In particular, use `automaticPageTrackingEnabled: false` there and in Dart if Flutter owns navigation and no native host-container page should be recorded before Dart starts. Without that setting a native page recorded before the observer activates cannot be recalled. On iOS example plist syntax is `<key>automaticPageTrackingEnabled</key><false/>`, with the corresponding keys for the other controls. Native bootstrap configuration must match Dart initialization.
 
@@ -136,7 +137,7 @@ Keep observers synchronized when the active branch changes due to deep links, re
 
 ## Example
 
-`example` includes native Android/iOS projects and a real-host UI for lifecycle/state, permission, asserted and verified login, preferences, activity controls, route navigation, action reporting, notification opens and logout/unregister. Set `CEKAT_CORE_PATH` and configure real provider credentials for the chosen platform as described in the [example guide](example/README.md), then:
+`example` includes native Android/iOS projects and a real-host UI for lifecycle/state, permission, asserted and verified login, preferences, activity controls, route navigation, action reporting, notification opens and logout. Set `CEKAT_CORE_PATH` and configure real provider credentials for the chosen platform as described in the [example guide](example/README.md), then:
 
 ```sh
 flutter run --dart-define=CEKAT_BASE_URL=https://your-real-service.example \

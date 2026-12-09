@@ -9,7 +9,7 @@ import {
   type ConfigPlugin,
 } from 'expo/config-plugins';
 import type { PushConfiguration } from '../../build/types';
-import { mergeBackupRules, mergeExtraPods, mergeGradleBlock, mergePushManifest, removeGradleBlock, removeLegacyPodfileDelivery, rejectMessagingOwners, resolveCoreSources, validateConfiguration, type XmlNode } from './merge';
+import { mergeBackupRules, mergeExtraPods, mergeGradleBlock, mergePushManifest, removeGradleBlock, removeLegacyPodfileDelivery, rejectMessagingOwners, removePushService, resolveCoreSources, validateConfiguration, type XmlNode } from './merge';
 
 export interface CekatPushPluginProps {
   /**
@@ -128,18 +128,20 @@ async function installRichNotificationExtension(projectRoot: string, core: strin
 const withCekatPush: ConfigPlugin<CekatPushPluginProps> = (config, props) => {
   const projectRoot = config._internal?.projectRoot;
   if (!projectRoot) throw new Error('CekatPush: config plugin requires an Expo project root.');
-  rejectMessagingOwners(config, projectRoot);
   const configuration = validateConfiguration(props?.configuration);
+  // Tracking-only builds need no push setup and leave messaging to the host's own libraries.
+  const push = configuration.pushEnabled !== false;
+  if (push) rejectMessagingOwners(config, projectRoot);
   const sources = resolveCoreSources(projectRoot, path.resolve(__dirname, '../..'), props.corePath);
   const core = sources.ios;
   const iosDelivery = props.iosDelivery ?? 'apns';
   if (iosDelivery !== 'apns' && iosDelivery !== 'fcm') throw new Error('CekatPush: iosDelivery must be apns or fcm.');
   if (props.apsEnvironment !== undefined && !['development', 'production'].includes(props.apsEnvironment)) throw new Error('CekatPush: apsEnvironment must be development or production.');
-  if (config.platforms?.includes('ios') !== false && iosDelivery === 'apns' && !props.apsEnvironment) throw new Error('CekatPush: set apsEnvironment to match the signed iOS entitlement for APNs delivery.');
-  if (config.platforms?.includes('android') !== false && !configuration.android) throw new Error('CekatPush: configuration.android.smallNotificationIcon is required for Android.');
-  if (config.platforms?.includes('android') !== false && !config.android?.googleServicesFile) throw new Error('CekatPush: set Expo android.googleServicesFile to your real Firebase google-services.json.');
-  if (config.platforms?.includes('ios') !== false && iosDelivery === 'fcm' && !config.ios?.googleServicesFile) throw new Error('CekatPush: set Expo ios.googleServicesFile to your real Firebase GoogleService-Info.plist for FCM.');
-  if (config.platforms?.includes('ios') !== false) {
+  if (push && config.platforms?.includes('ios') !== false && iosDelivery === 'apns' && !props.apsEnvironment) throw new Error('CekatPush: set apsEnvironment to match the signed iOS entitlement for APNs delivery.');
+  if (push && config.platforms?.includes('android') !== false && !configuration.android) throw new Error('CekatPush: configuration.android.smallNotificationIcon is required for Android.');
+  if (push && config.platforms?.includes('android') !== false && !config.android?.googleServicesFile) throw new Error('CekatPush: set Expo android.googleServicesFile to your real Firebase google-services.json.');
+  if (push && config.platforms?.includes('ios') !== false && iosDelivery === 'fcm' && !config.ios?.googleServicesFile) throw new Error('CekatPush: set Expo ios.googleServicesFile to your real Firebase GoogleService-Info.plist for FCM.');
+  if (push && config.platforms?.includes('ios') !== false) {
     const bundleIdentifier = config.ios?.bundleIdentifier;
     if (!bundleIdentifier || !/^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/.test(bundleIdentifier)) {
       throw new Error('CekatPush: set ios.bundleIdentifier to an explicit iOS bundle identifier for extension signing; Xcode variables are not supported in Expo config.');
@@ -161,16 +163,17 @@ const withCekatPush: ConfigPlugin<CekatPushPluginProps> = (config, props) => {
   }
   // The SDK needs API 24+ and iOS 16.4+. Never lower a host's deployment target.
   config = withInfoPlist(config, mod => {
-    if (iosDelivery === 'fcm') {
+    // A tracking-only build leaves Firebase and remote-notification settings to the host.
+    if (push && iosDelivery === 'fcm') {
       if (mod.modResults.FirebaseAppDelegateProxyEnabled === true) throw new Error('CekatPush: FirebaseAppDelegateProxyEnabled must be false; Cekat installs explicit lifecycle forwarding.');
       mod.modResults.FirebaseAppDelegateProxyEnabled = false;
-    } else {
+    } else if (push) {
       // Firebase Messaging is always linked. If the app starts Firebase for another product, keep
       // Messaging from swizzling the app delegate and generating FCM tokens; explicit values win.
       mod.modResults.FirebaseAppDelegateProxyEnabled ??= false;
       mod.modResults.FirebaseMessagingAutoInitEnabled ??= false;
     }
-    if (props.apsEnvironment) {
+    if (push && props.apsEnvironment) {
       const apnsEnvironment = props.apsEnvironment === 'development' ? 'sandbox' : 'production';
       if (mod.modResults.CekatAPNsEnvironment !== undefined && mod.modResults.CekatAPNsEnvironment !== apnsEnvironment) throw new Error('CekatPush: conflicting CekatAPNsEnvironment in Info.plist.');
       mod.modResults.CekatAPNsEnvironment = apnsEnvironment;
@@ -184,13 +187,15 @@ const withCekatPush: ConfigPlugin<CekatPushPluginProps> = (config, props) => {
       analyticsEnabled: configuration.analyticsEnabled ?? true,
       attributionEnabled: configuration.attributionEnabled ?? true,
       automaticPageTrackingEnabled: configuration.automaticPageTrackingEnabled ?? true,
+      pushEnabled: push,
     };
+    if (!push) return mod;
     const modes = mod.modResults.UIBackgroundModes ?? [];
     if (!Array.isArray(modes)) throw new Error('CekatPush: UIBackgroundModes must be an array.');
     mod.modResults.UIBackgroundModes = [...new Set([...modes, 'remote-notification'])];
     return mod;
   });
-  config = withEntitlementsPlist(config, mod => {
+  if (push) config = withEntitlementsPlist(config, mod => {
     const current = mod.modResults['aps-environment'];
     if (current && props.apsEnvironment && current !== props.apsEnvironment) throw new Error('CekatPush: conflicting aps-environment entitlement.');
     mod.modResults['aps-environment'] = current ?? props.apsEnvironment ?? 'production';
@@ -227,7 +232,7 @@ const withCekatPush: ConfigPlugin<CekatPushPluginProps> = (config, props) => {
   });
   config = withDangerousMod(config, ['android', async mod => {
     const android = configuration.android;
-    if (android) {
+    if (push && android) {
       const resources = path.join(mod.modRequest.platformProjectRoot, 'app/src/main/res');
       if (props.androidNotificationIcon) {
         const iconFile = path.resolve(projectRoot, props.androidNotificationIcon);
@@ -258,9 +263,13 @@ const withCekatPush: ConfigPlugin<CekatPushPluginProps> = (config, props) => {
     const manifest = mod.modResults.manifest;
     const application = AndroidConfig.Manifest.getMainApplicationOrThrow(mod.modResults);
     // Expo's XML object is structurally compatible with the typed merge boundary.
-    mergePushManifest(application as unknown as XmlNode);
+    if (push) mergePushManifest(application as unknown as XmlNode);
+    else {
+      AndroidConfig.Manifest.ensureToolsAvailable(mod.modResults);
+      removePushService(application as unknown as XmlNode);
+    }
     manifest['uses-permission'] ??= [];
-    for (const permission of ['android.permission.INTERNET', 'android.permission.POST_NOTIFICATIONS']) {
+    for (const permission of push ? ['android.permission.INTERNET', 'android.permission.POST_NOTIFICATIONS'] : ['android.permission.INTERNET']) {
       if (!manifest['uses-permission'].some(item => item.$['android:name'] === permission)) manifest['uses-permission'].push({ $: { 'android:name': permission } });
     }
     return mod;

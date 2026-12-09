@@ -38,7 +38,8 @@ struct CekatAdapterConfiguration: Equatable, Sendable {
             disableTrackDeviceInfo: option("disableTrackDeviceInfo", default: false),
             analyticsEnabled: option("analyticsEnabled", default: true),
             attributionEnabled: option("attributionEnabled", default: true),
-            automaticPageTrackingEnabled: option("automaticPageTrackingEnabled", default: true))
+            automaticPageTrackingEnabled: option("automaticPageTrackingEnabled", default: true),
+            pushEnabled: option("pushEnabled", default: true))
         do { try native.validate(runtimeApplicationIdentifier: applicationIdentifier, debugBuild: debugBuild) }
         catch { throw CekatPushAdapterError(code: "invalid_configuration") }
         metadataKeys = keys.sorted()
@@ -92,6 +93,7 @@ struct CekatAdapterConfiguration: Equatable, Sendable {
         }
         let provider: String
         switch state.provider {
+        case .unavailable: provider = "unavailable"
         case .waitingForAPNs: provider = "waiting_for_apns"
         case .fetching: provider = "fetching"
         case .ready: provider = "ready"
@@ -128,6 +130,8 @@ struct CekatAdapterConfiguration: Equatable, Sendable {
         case .invalidMetadata: code = "invalid_metadata"
         case .invalidPreferences: code = "invalid_preferences"
         case .cancelled: code = "cancelled"
+        case .applicationIDNotRegistered: code = "application_id_not_registered"
+        case .applicationIDMismatch: code = "application_id_mismatch"
         case .http(let httpStatus, let serverCode):
             code = "http_error"
             status = httpStatus

@@ -235,23 +235,23 @@ class CekatActivityTest {
         assertFalse(PushStorage(app, Clock.systemUTC()) { key }.consentDirty)
     }
 
-    @Test fun failedOptOutIsRetriedWhileUnregisteredWithAttributionOff() = runTest {
+    @Test fun failedOptOutIsRetriedInTrackingOnlyModeWithAttributionOff() = runTest {
         val http = Http(); val dispatcher = UnconfinedTestDispatcher(testScheduler)
         val sdk = make(http, dispatcher)
-        sdk.initialize(config.copy(attributionEnabled = false)); sdk.unregister()
+        val trackingOnly = config.copy(attributionEnabled = false, pushEnabled = false)
+        sdk.initialize(trackingOnly)
         http.failConsent = true
         assertFailsWith<PushFailure> { sdk.setAnalyticsEnabled(false) }
         sdk.close(); http.failConsent = false
         val before = http.calls.size
-        // Automatic bootstrap keeps the installation unregistered.
         val restarted = make(http, dispatcher)
-        restarted.initializeLocally(config.copy(attributionEnabled = false), resume = false); restarted.refresh()
-        // The renewal itself carries the opt-out, without re-registering push.
+        restarted.initializeLocally(trackingOnly); restarted.refresh()
+        // The renewal itself carries the opt-out, without registering push.
         val renewal = http.calls.drop(before).single { it.method == "POST" && it.url.endsWith("/installations") }.body!!
         assertFalse(renewal.getBoolean("analytics_enabled"))
         assertFalse(renewal.has("push"))
         assertFalse(PushStorage(app, Clock.systemUTC()) { key }.consentDirty)
-        assertEquals(AssociationStatus.UNREGISTERED, restarted.state().value.association)
+        assertEquals(AssociationStatus.ANONYMOUS, restarted.state().value.association)
     }
 
     @Test fun logoutRevokesTheInstallationThatRenewalRotatedTo() = runTest {
@@ -413,4 +413,53 @@ class CekatActivityTest {
         sdk.initialize(config.copy(disableTrackDeviceInfo = true)); advanceUntilIdle()
         assertTrue(http.calls.single { it.url.endsWith("/attributions") }.body!!.isNull("device_id"))
     }
+
+    @Test fun trackingOnlyNeverTouchesFirebaseOrNotifications() = runTest {
+        val http = Http(); var tokenCalls = 0
+        val sdk = make(http, UnconfinedTestDispatcher(testScheduler), PushTokenSource { tokenCalls++; "token" })
+        val trackingOnly = PushClientConfiguration("https://api.example.com", "app_store", "key", app.packageName,
+            attributionEnabled = false, automaticPageTrackingEnabled = false, pushEnabled = false)
+        val state = sdk.initialize(trackingOnly); advanceUntilIdle()
+        assertEquals(InitializationStatus.READY, state.initialization)
+        assertEquals(AssociationStatus.ANONYMOUS, state.association)
+        assertEquals(SyncStatus.SYNCED, state.sync)
+        assertEquals(ProviderStatus.UNAVAILABLE, state.provider)
+        assertNull(state.error)
+        sdk.trackEvent("checkout_started"); sdk.identify(PushIdentity("Alice", "alice@example.com")); sdk.refresh(); advanceUntilIdle()
+        sdk.onNewToken("late-token"); advanceUntilIdle()
+        assertEquals(0, tokenCalls)
+        assertEquals(AssociationStatus.IDENTIFIED, sdk.state().value.association)
+        assertTrue(http.calls.any { it.url.endsWith("/activity-events") })
+        assertTrue(http.calls.any { it.url.endsWith("/identity") && !it.body!!.has("push") })
+        assertFalse(http.calls.any { it.method == "PUT" && it.url.contains("/installations/") && !it.url.endsWith("/consent") })
+        assertFalse(http.calls.any { it.body?.has("push") == true || it.body?.has("token") == true })
+        val manager = app.getSystemService(android.app.NotificationManager::class.java)
+        assertTrue(manager.notificationChannels.isEmpty())
+        // Another FCM service in the app receives messages instead of Cekat's.
+        assertEquals(android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED, messagingServiceState())
+    }
+
+    private fun messagingServiceState() = app.packageManager.getComponentEnabledSetting(
+        android.content.ComponentName(app, CekatFirebaseMessagingService::class.java))
+
+    @Test fun enablingPushLaterEnrollsTheSameTrackingInstallation() = runTest {
+        val http = Http()
+        val trackingOnly = PushClientConfiguration("https://api.example.com", "app_store", "key", app.packageName,
+            attributionEnabled = false, automaticPageTrackingEnabled = false, pushEnabled = false)
+        val first = make(http, UnconfinedTestDispatcher(testScheduler))
+        first.initialize(trackingOnly); first.trackEvent("checkout_started"); advanceUntilIdle()
+        val installation = first.state().value.installationId!!
+        assertEquals(android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED, messagingServiceState())
+        first.close(); clients.remove(first)
+        // The next app version turns push on; the installation, its secret and its history carry over.
+        val upgraded = make(http, UnconfinedTestDispatcher(testScheduler))
+        val state = upgraded.initialize(config.copy(attributionEnabled = false)); advanceUntilIdle()
+        assertEquals(installation, state.installationId)
+        assertEquals(ProviderStatus.READY, state.provider)
+        assertEquals(android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DEFAULT, messagingServiceState())
+        val promotion = http.calls.last { it.method == "PUT" && it.url.endsWith("/installations/$installation") }
+        assertEquals("token", promotion.body!!.getString("token"))
+        assertTrue(http.calls.none { it.method == "DELETE" })
+    }
+
 }

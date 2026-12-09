@@ -13,7 +13,7 @@ T _enum<T extends Enum>(List<T> values, Object? value) => values.firstWhere(
 
 enum InitializationStatus { uninitialized, ready, failed, closed }
 enum ProviderStatus { unavailable, waitingForApns, fetching, ready, failed }
-enum AssociationStatus { anonymous, pending, identified, unregistered, failed }
+enum AssociationStatus { anonymous, pending, identified, failed }
 enum SyncStatus { idle, syncing, synced, failed }
 enum AuthorizationStatus { notDetermined, authorized, denied, provisional, restricted }
 enum DisplayCapability { enabled, appDisabled, channelDisabled, permissionDenied, unknown }
@@ -89,9 +89,13 @@ class CekatPushConfiguration {
   final bool attributionEnabled;
   /// Enable native host page tracking. Disable when Flutter owns navigation.
   final bool automaticPageTrackingEnabled;
+  /// Set false to use the SDK for event tracking only: no Firebase/APNs setup, notification icon or
+  /// notification handling is needed. Turning it on later enrolls the same installation for push.
+  final bool pushEnabled;
+  /// Android notification settings; used only when [pushEnabled] is true.
   final CekatAndroidConfiguration? android;
-  const CekatPushConfiguration({required this.baseUrl, required this.appKey, required this.sdkKey, this.eventMetadataKeys = const [], this.disableTrackDeviceInfo = false, this.analyticsEnabled = true, this.attributionEnabled = true, this.automaticPageTrackingEnabled = true, this.android});
-  WireMap toMap() => {'baseUrl': baseUrl, 'appKey': appKey, 'sdkKey': sdkKey, 'eventMetadataKeys': eventMetadataKeys, 'disableTrackDeviceInfo': disableTrackDeviceInfo, 'analyticsEnabled': analyticsEnabled, 'attributionEnabled': attributionEnabled, 'automaticPageTrackingEnabled': automaticPageTrackingEnabled, if (android != null) 'android': android!.toMap()};
+  const CekatPushConfiguration({required this.baseUrl, required this.appKey, required this.sdkKey, this.eventMetadataKeys = const [], this.disableTrackDeviceInfo = false, this.analyticsEnabled = true, this.attributionEnabled = true, this.automaticPageTrackingEnabled = true, this.pushEnabled = true, this.android});
+  WireMap toMap() => {'baseUrl': baseUrl, 'appKey': appKey, 'sdkKey': sdkKey, 'eventMetadataKeys': eventMetadataKeys, 'disableTrackDeviceInfo': disableTrackDeviceInfo, 'analyticsEnabled': analyticsEnabled, 'attributionEnabled': attributionEnabled, 'automaticPageTrackingEnabled': automaticPageTrackingEnabled, 'pushEnabled': pushEnabled, if (android != null) 'android': android!.toMap()};
 }
 
 class CekatIdentity {

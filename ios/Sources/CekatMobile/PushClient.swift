@@ -36,10 +36,14 @@ public struct PushClientConfiguration: Codable, Equatable, Sendable {
     public let analyticsEnabled: Bool
     public let attributionEnabled: Bool
     public let automaticPageTrackingEnabled: Bool
+    /// False runs the SDK for event tracking only: no APNs or Firebase setup, remote-notification
+    /// registration or notification handling. Turning it on later enrolls the same installation for push.
+    public let pushEnabled: Bool
 
     public init(baseURL: URL, appKey: String, sdkKey: String, applicationIdentifier: String,
                 disableTrackDeviceInfo: Bool = false, analyticsEnabled: Bool = true,
-                attributionEnabled: Bool = true, automaticPageTrackingEnabled: Bool = true) {
+                attributionEnabled: Bool = true, automaticPageTrackingEnabled: Bool = true,
+                pushEnabled: Bool = true) {
         self.baseURL = baseURL
         self.appKey = appKey
         self.sdkKey = sdkKey
@@ -48,11 +52,12 @@ public struct PushClientConfiguration: Codable, Equatable, Sendable {
         self.analyticsEnabled = analyticsEnabled
         self.attributionEnabled = attributionEnabled
         self.automaticPageTrackingEnabled = automaticPageTrackingEnabled
+        self.pushEnabled = pushEnabled
     }
 
     private enum CodingKeys: String, CodingKey {
         case baseURL, appKey, sdkKey, applicationIdentifier, disableTrackDeviceInfo
-        case analyticsEnabled, attributionEnabled, automaticPageTrackingEnabled
+        case analyticsEnabled, attributionEnabled, automaticPageTrackingEnabled, pushEnabled
     }
 
     public init(from decoder: Decoder) throws {
@@ -65,6 +70,7 @@ public struct PushClientConfiguration: Codable, Equatable, Sendable {
         analyticsEnabled = try values.decodeIfPresent(Bool.self, forKey: .analyticsEnabled) ?? true
         attributionEnabled = try values.decodeIfPresent(Bool.self, forKey: .attributionEnabled) ?? true
         automaticPageTrackingEnabled = try values.decodeIfPresent(Bool.self, forKey: .automaticPageTrackingEnabled) ?? true
+        pushEnabled = try values.decodeIfPresent(Bool.self, forKey: .pushEnabled) ?? true
     }
 
     public func validate(runtimeApplicationIdentifier: String, debugBuild: Bool) throws {

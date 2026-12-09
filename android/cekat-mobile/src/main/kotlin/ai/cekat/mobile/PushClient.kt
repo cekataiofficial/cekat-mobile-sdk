@@ -35,8 +35,10 @@ data class PushClientConfiguration(
     val appKey: String,
     val sdkKey: String,
     val applicationId: String,
-    val smallNotificationIcon: Int,
-    val launchActivityClassName: String,
+    /** Push only: required when [pushEnabled] is true. */
+    val smallNotificationIcon: Int = 0,
+    /** Push only: the Activity a notification tap opens; required when [pushEnabled] is true. */
+    val launchActivityClassName: String = "",
     val notificationColor: Int? = null,
     val channels: List<PushNotificationChannel> = listOf(PushNotificationChannel("cekat_default", "Notifications")),
     val defaultChannelId: String = "cekat_default",
@@ -48,16 +50,24 @@ data class PushClientConfiguration(
     val analyticsEnabled: Boolean = true,
     val attributionEnabled: Boolean = true,
     val automaticPageTrackingEnabled: Boolean = true,
+    /**
+     * False runs the SDK for event tracking only: no Firebase token, notification channels or notification
+     * handling, and the notification settings above are not required. Turning it on later enrolls the same
+     * installation for push.
+     */
+    val pushEnabled: Boolean = true,
 ) {
     fun validate(runtimeApplicationId: String, debugBuild: Boolean) {
         require(applicationId == runtimeApplicationId) { "configured application ID does not match runtime package" }
         require(appKey.matches(Regex("[A-Za-z0-9_-]+"))) { "app key must be a URL path segment" }
         require(sdkKey.isNotBlank() && sdkKey.none { it == '\r' || it == '\n' }) { "SDK key is required" }
-        require(smallNotificationIcon != 0) { "small notification icon is required" }
-        require(launchActivityClassName.isNotBlank()) { "explicit launch Activity is required" }
-        require(channels.isNotEmpty() && channels.map { it.id }.distinct().size == channels.size &&
-            channels.all { it.id.isNotBlank() && it.name.isNotBlank() } && channels.any { it.id == defaultChannelId }) {
-            "configure unique notification channels including the default channel"
+        if (pushEnabled) {
+            require(smallNotificationIcon != 0) { "small notification icon is required" }
+            require(launchActivityClassName.isNotBlank()) { "explicit launch Activity is required" }
+            require(channels.isNotEmpty() && channels.map { it.id }.distinct().size == channels.size &&
+                channels.all { it.id.isNotBlank() && it.name.isNotBlank() } && channels.any { it.id == defaultChannelId }) {
+                "configure unique notification channels including the default channel"
+            }
         }
         val uri = try { URI(baseUrl) } catch (error: URISyntaxException) {
             throw IllegalArgumentException("invalid API URL", error)

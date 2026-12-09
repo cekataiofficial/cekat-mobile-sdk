@@ -39,7 +39,7 @@ export function validateConfiguration(configuration: PushConfiguration): PushCon
   const keys = configuration.eventMetadataKeys ?? [];
   if (!Array.isArray(keys) || keys.length > 16 || new Set(keys).size !== keys.length || keys.some(key => typeof key !== 'string' || !key.trim())) throw new Error('CekatPush: eventMetadataKeys requires at most 16 unique nonempty strings.');
   if (configuration.disableTrackDeviceInfo !== undefined && typeof configuration.disableTrackDeviceInfo !== 'boolean') throw new Error('CekatPush: disableTrackDeviceInfo must be a boolean.');
-  for (const key of ['analyticsEnabled', 'attributionEnabled', 'automaticPageTrackingEnabled'] as const) {
+  for (const key of ['analyticsEnabled', 'attributionEnabled', 'automaticPageTrackingEnabled', 'pushEnabled'] as const) {
     if (configuration[key] !== undefined && typeof configuration[key] !== 'boolean') throw new Error(`CekatPush: ${key} must be a boolean.`);
   }
   const android = configuration.android;
@@ -58,6 +58,7 @@ export function validateConfiguration(configuration: PushConfiguration): PushCon
     analyticsEnabled: configuration.analyticsEnabled ?? true,
     attributionEnabled: configuration.attributionEnabled ?? true,
     automaticPageTrackingEnabled: configuration.automaticPageTrackingEnabled ?? true,
+    pushEnabled: configuration.pushEnabled ?? true,
     ...(android ? { android: {
       smallNotificationIcon: android.smallNotificationIcon,
       ...(android.launchActivityClassName ? { launchActivityClassName: android.launchActivityClassName } : {}),
@@ -117,11 +118,18 @@ export function mergePushManifest(application: XmlNode): void {
   const owners = services.filter(service => service.$?.['tools:node'] !== 'remove' && (service['intent-filter'] ?? []).some((filter: XmlNode) => (filter.action ?? []).some((action: XmlNode) => action.$?.['android:name'] === 'com.google.firebase.MESSAGING_EVENT')));
   if (owners.some(service => service.$?.['android:name'] !== PUSH_SERVICE)) throw new Error('CekatPush: another Android MESSAGING_EVENT service already owns delivery. Integrate forwarding manually rather than installing two services.');
   const current = services.find(service => service.$?.['android:name'] === PUSH_SERVICE);
-  if (current?.$?.['tools:node'] === 'remove') throw new Error('CekatPush: the host removes the Cekat messaging service; use manual native integration instead of this plugin.');
+  if (current?.$?.['tools:node'] === 'remove') throw new Error('CekatPush: the host removes the Cekat messaging service. If it was left by an earlier pushEnabled: false build, run `npx expo prebuild --clean`; otherwise use manual native integration instead of this plugin.');
   if (current) {
     current.$ = { ...current.$, 'android:exported': 'false' };
     if (!owners.includes(current)) current['intent-filter'] = [...(current['intent-filter'] ?? []), { action: [{ $: { 'android:name': 'com.google.firebase.MESSAGING_EVENT' } }] }];
   } else application.service = [...services, { $: { 'android:name': PUSH_SERVICE, 'android:exported': 'false' }, 'intent-filter': [{ action: [{ $: { 'android:name': 'com.google.firebase.MESSAGING_EVENT' } }] }] }];
+}
+
+/** Tracking-only builds remove Cekat's FCM service so another messaging library can own delivery. */
+export function removePushService(application: XmlNode): void {
+  const services: XmlNode[] = application.service ?? [];
+  application.service = [...services.filter(service => service.$?.['android:name'] !== PUSH_SERVICE),
+    { $: { 'android:name': PUSH_SERVICE, 'tools:node': 'remove' } }];
 }
 
 export function mergeBackupRules(document: XmlNode, extraction: boolean): XmlNode {

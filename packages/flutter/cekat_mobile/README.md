@@ -8,6 +8,8 @@ Add it with `flutter pub add cekat_mobile`. Requires Dart >=3.12, Flutter >=3.44
 
 The iOS background delegate recognizes the supported flat payload shape, not a unique sender marker. An unrelated notification with the same shape can also be claimed; hosts that need shared background notification routing must arrange a single native owner and forward selectively.
 
+**Event tracking only:** pass `pushEnabled: false` in `CekatPushConfiguration`. The Firebase, notification icon, push capability and APNs/FCM steps below are then not needed. Turning push on in a later app version enrolls the same installation.
+
 On Android the plugin resolves the native core, `ai.cekat:cekat-mobile`, from Maven Central at the plugin's own version; the app needs only the `mavenCentral()` repository, which Flutter projects include. To build against an SDK checkout instead, include its module as `:cekat-mobile-core` in the host's `settings.gradle(.kts)`, as the example does; the plugin uses that project whenever it exists:
 
 ```kotlin

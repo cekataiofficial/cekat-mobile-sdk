@@ -11,6 +11,12 @@ export interface PushConfiguration {
   attributionEnabled?: boolean;
   /** Native host screen tracking is enabled by default. Disable when a JS router owns page tracking. */
   automaticPageTrackingEnabled?: boolean;
+  /**
+   * Set false to use the SDK for event tracking only: no Firebase/APNs setup, notification icon or
+   * notification handling is needed. Defaults to true. Turning it on later enrolls the same installation.
+   */
+  pushEnabled?: boolean;
+  /** Android notification settings; used only when push is enabled. */
   android?: {
     smallNotificationIcon: string;
     launchActivityClassName?: string;

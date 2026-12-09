@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Add `pushEnabled` to the configuration (default `true`). With `pushEnabled: false` the config plugin needs no Firebase files, `apsEnvironment` or Android notification icon, adds no push entitlement, background mode or notification service extension, removes Cekat's Android messaging service, and allows other messaging libraries such as `expo-notifications`.
 - **Breaking:** The package is now `@cekatai/react-native-push` on npm. Replace `@cekat/react-native-push` in `package.json`, imports and the `app.config` plugin entry.
 - The package no longer needs an SDK checkout: iOS builds from the core sources bundled in `ios-core/`, and Android resolves `ai.cekat:cekat-mobile` from Maven Central. `corePath` stays available to build from a checkout.
 - Support Expo SDK 57 and 58 (React Native 0.86 and 0.88); CI builds the example app against both. `expo-build-properties` is no longer a dependency.

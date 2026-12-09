@@ -202,6 +202,17 @@ private struct AdapterRecordedEvent: Sendable {
             try CekatAdapterConfiguration(optedOut, applicationIdentifier: "dev.test", debugBuild: true)
         }
     }
+    @Test func bridgePushOptionDefaultsOnAndValidatesBoolean() throws {
+        let config: [String: Any] = ["baseUrl": "https://api.example.com", "appKey": "app", "sdkKey": "sdk"]
+        #expect(try CekatAdapterConfiguration(config, applicationIdentifier: "dev.test", debugBuild: true).native.pushEnabled)
+        var trackingOnly = config
+        trackingOnly["pushEnabled"] = false
+        #expect(try !CekatAdapterConfiguration(trackingOnly, applicationIdentifier: "dev.test", debugBuild: true).native.pushEnabled)
+        trackingOnly["pushEnabled"] = "false"
+        #expect(throws: CekatPushAdapterError.self) {
+            try CekatAdapterConfiguration(trackingOnly, applicationIdentifier: "dev.test", debugBuild: true)
+        }
+    }
     @Test func resolvedTokenCannotEscapeAfterSynchronousAccountTransition() async throws {
         let connection = CekatAdapterConnection(), recorder = AdapterEventRecorder()
         try connection.attach(ownerID: "runtime", listener: recorder.receive, initialState: [:])

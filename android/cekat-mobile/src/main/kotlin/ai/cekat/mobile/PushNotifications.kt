@@ -50,6 +50,7 @@ internal class PushNotifications(private val context: Context, private val clock
     fun validate(config: PushClientConfiguration) {
         config.validate(context.packageName,
             context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0)
+        if (!config.pushEnabled) return
         context.resources.getResourceName(config.smallNotificationIcon)
         val activity = context.packageManager.getActivityInfo(ComponentName(context.packageName, config.launchActivityClassName), 0)
         require(activity.enabled && activity.packageName == context.packageName) { "launch Activity must belong to this app and be enabled" }

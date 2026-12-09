@@ -413,4 +413,53 @@ class CekatActivityTest {
         sdk.initialize(config.copy(disableTrackDeviceInfo = true)); advanceUntilIdle()
         assertTrue(http.calls.single { it.url.endsWith("/attributions") }.body!!.isNull("device_id"))
     }
+
+    @Test fun trackingOnlyNeverTouchesFirebaseOrNotifications() = runTest {
+        val http = Http(); var tokenCalls = 0
+        val sdk = make(http, UnconfinedTestDispatcher(testScheduler), PushTokenSource { tokenCalls++; "token" })
+        val trackingOnly = PushClientConfiguration("https://api.example.com", "app_store", "key", app.packageName,
+            attributionEnabled = false, automaticPageTrackingEnabled = false, pushEnabled = false)
+        val state = sdk.initialize(trackingOnly); advanceUntilIdle()
+        assertEquals(InitializationStatus.READY, state.initialization)
+        assertEquals(AssociationStatus.ANONYMOUS, state.association)
+        assertEquals(SyncStatus.SYNCED, state.sync)
+        assertEquals(ProviderStatus.UNAVAILABLE, state.provider)
+        assertNull(state.error)
+        sdk.trackEvent("checkout_started"); sdk.identify(PushIdentity("Alice", "alice@example.com")); sdk.refresh(); advanceUntilIdle()
+        sdk.onNewToken("late-token"); advanceUntilIdle()
+        assertEquals(0, tokenCalls)
+        assertEquals(AssociationStatus.IDENTIFIED, sdk.state().value.association)
+        assertTrue(http.calls.any { it.url.endsWith("/activity-events") })
+        assertTrue(http.calls.any { it.url.endsWith("/identity") && !it.body!!.has("push") })
+        assertFalse(http.calls.any { it.method == "PUT" && it.url.contains("/installations/") && !it.url.endsWith("/consent") })
+        assertFalse(http.calls.any { it.body?.has("push") == true || it.body?.has("token") == true })
+        val manager = app.getSystemService(android.app.NotificationManager::class.java)
+        assertTrue(manager.notificationChannels.isEmpty())
+    }
+
+    @Test fun enablingPushLaterEnrollsTheSameTrackingInstallation() = runTest {
+        val http = Http()
+        val trackingOnly = PushClientConfiguration("https://api.example.com", "app_store", "key", app.packageName,
+            attributionEnabled = false, automaticPageTrackingEnabled = false, pushEnabled = false)
+        val first = make(http, UnconfinedTestDispatcher(testScheduler))
+        first.initialize(trackingOnly); first.trackEvent("checkout_started"); advanceUntilIdle()
+        val installation = first.state().value.installationId!!
+        first.close(); clients.remove(first)
+        // The next app version turns push on; the installation, its secret and its history carry over.
+        val upgraded = make(http, UnconfinedTestDispatcher(testScheduler))
+        val state = upgraded.initialize(config.copy(attributionEnabled = false)); advanceUntilIdle()
+        assertEquals(installation, state.installationId)
+        assertEquals(ProviderStatus.READY, state.provider)
+        val promotion = http.calls.last { it.method == "PUT" && it.url.endsWith("/installations/$installation") }
+        assertEquals("token", promotion.body!!.getString("token"))
+        assertTrue(http.calls.none { it.method == "DELETE" })
+    }
+
+    @Test fun unregisterWorksInTrackingOnlyMode() = runTest {
+        val http = Http()
+        val sdk = make(http, UnconfinedTestDispatcher(testScheduler))
+        sdk.initialize(config.copy(attributionEnabled = false, pushEnabled = false)); advanceUntilIdle()
+        assertEquals(AssociationStatus.UNREGISTERED, sdk.unregister().association)
+        assertFalse(http.calls.any { it.body?.has("token") == true })
+    }
 }

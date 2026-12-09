@@ -38,7 +38,8 @@ struct CekatAdapterConfiguration: Equatable, Sendable {
             disableTrackDeviceInfo: option("disableTrackDeviceInfo", default: false),
             analyticsEnabled: option("analyticsEnabled", default: true),
             attributionEnabled: option("attributionEnabled", default: true),
-            automaticPageTrackingEnabled: option("automaticPageTrackingEnabled", default: true))
+            automaticPageTrackingEnabled: option("automaticPageTrackingEnabled", default: true),
+            pushEnabled: option("pushEnabled", default: true))
         do { try native.validate(runtimeApplicationIdentifier: applicationIdentifier, debugBuild: debugBuild) }
         catch { throw CekatPushAdapterError(code: "invalid_configuration") }
         metadataKeys = keys.sorted()

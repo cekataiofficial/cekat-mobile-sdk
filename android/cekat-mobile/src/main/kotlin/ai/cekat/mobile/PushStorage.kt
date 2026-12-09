@@ -130,7 +130,8 @@ internal class PushStorage(context: Context, private val clock: Clock,
                 disableTrackDeviceInfo = json.optBoolean("disableTrackDeviceInfo", false),
                 analyticsEnabled = json.optBoolean("analyticsEnabled", true),
                 attributionEnabled = json.optBoolean("attributionEnabled", true),
-                automaticPageTrackingEnabled = json.optBoolean("automaticPageTrackingEnabled", true))
+                automaticPageTrackingEnabled = json.optBoolean("automaticPageTrackingEnabled", true),
+                pushEnabled = json.optBoolean("pushEnabled", true))
         } catch (_: Exception) { null }
     }
     fun saveConfiguration(config: PushClientConfiguration) = synchronized(installationStorageLock) {
@@ -140,7 +141,7 @@ internal class PushStorage(context: Context, private val clock: Clock,
                 JSONObject().put("id", it.id).put("name", it.name) }))
         json.put("disableTrackDeviceInfo", config.disableTrackDeviceInfo)
         json.put("analyticsEnabled", config.analyticsEnabled).put("attributionEnabled", config.attributionEnabled)
-            .put("automaticPageTrackingEnabled", config.automaticPageTrackingEnabled)
+            .put("automaticPageTrackingEnabled", config.automaticPageTrackingEnabled).put("pushEnabled", config.pushEnabled)
         config.notificationColor?.let { json.put("color", it) }
         check(preferences.edit().putString("configuration", json.toString()).commit())
     }

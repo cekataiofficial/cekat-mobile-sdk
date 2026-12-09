@@ -361,6 +361,41 @@ test('iOS and Android provider requirements are independently enforced', () => {
   } finally { fs.rmSync(fixture.directory, { recursive: true, force: true }); }
 });
 
+test('tracking-only prebuild needs no push setup and leaves messaging to the host', async () => {
+  const fixture = createExpoProject();
+  try {
+    const trackingOnly = { baseUrl: 'https://push.example.test/v1', appKey: 'app', sdkKey: 'sdk', pushEnabled: false };
+    // No Firebase files, no apsEnvironment, no Android icon, and another messaging library is installed.
+    fs.writeFileSync(path.join(fixture.project, 'package.json'), JSON.stringify({ dependencies: { 'expo-notifications': '*' } }));
+    const host = { ...fixture.config, android: { package: 'test.host' }, ios: { bundleIdentifier: 'test.host' }, plugins: ['expo-notifications'] };
+    // With push on, the same host is refused: Cekat would compete with expo-notifications for delivery.
+    assert.throws(() => withCekatPush({ ...host, mods: undefined }, { corePath: '../core', configuration }), /another messaging owner/);
+    const config = withCekatPush({ ...host, mods: undefined }, { corePath: '../core', configuration: trackingOnly });
+    const ios = config.mods!.ios!;
+    const android = config.mods!.android!;
+    assert.equal(ios.entitlements, undefined);
+    config.mods!.ios = { infoPlist: ios.infoPlist };
+    config.mods!.android = { strings: android.strings, manifest: android.manifest };
+    const result = await compileModsAsync(config, { projectRoot: fixture.project, platforms: ['ios', 'android'], introspect: true });
+    const infoPlist = result._internal!.modResults.ios.infoPlist;
+    assert.equal(infoPlist.CekatPushConfiguration.pushEnabled, false);
+    assert.equal(infoPlist.CekatAPNsEnvironment, undefined);
+    assert.equal(infoPlist.FirebaseAppDelegateProxyEnabled, undefined);
+    assert.equal(infoPlist.UIBackgroundModes, undefined);
+    const entry = result._internal!.modResults.android.strings.resources.string.find((item: { $: { name: string } }) => item.$.name === 'cekat_push_configuration');
+    const bootstrap = JSON.parse(XML.unescapeAndroidString(entry._));
+    assert.equal(bootstrap.pushEnabled, false);
+    assert.equal(bootstrap.android, undefined);
+    const manifest = result._internal!.modResults.android.manifest;
+    const services = AndroidConfig.Manifest.getMainApplicationOrThrow(manifest).service ?? [];
+    assert.deepEqual(services.filter(service => service.$['android:name'] === PUSH_SERVICE).map(service => service.$['tools:node']), ['remove']);
+    assert.equal(manifest.manifest.$['xmlns:tools'], 'http://schemas.android.com/tools');
+    const permissions = (manifest.manifest['uses-permission'] ?? []).map(item => item.$['android:name']);
+    assert.ok(permissions.includes('android.permission.INTERNET'));
+    assert.ok(!permissions.includes('android.permission.POST_NOTIFICATIONS'));
+  } finally { fs.rmSync(fixture.directory, { recursive: true, force: true }); }
+});
+
 test('conflicting explicit APNs environment and entitlements fail before prebuild', async () => {
   for (const ios of [
     { bundleIdentifier: 'test.host', entitlements: { 'aps-environment': 'production' } },

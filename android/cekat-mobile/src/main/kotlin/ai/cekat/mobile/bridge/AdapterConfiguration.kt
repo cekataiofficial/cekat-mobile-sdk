@@ -32,13 +32,14 @@ internal data class AdapterConfiguration(
     val analyticsEnabled: Boolean,
     val attributionEnabled: Boolean,
     val automaticPageTrackingEnabled: Boolean,
+    val pushEnabled: Boolean,
 ) {
     val native: PushClientConfiguration
         get() = PushClientConfiguration(baseUrl, appKey, sdkKey, applicationId, icon, activity,
             notificationColor, channels, defaultChannelId, disableTrackDeviceInfo = disableTrackDeviceInfo, eventMetadata = { payload ->
                 buildMap { metadataKeys.forEach { key -> payload.data[key]?.let { put(key, it) } } }
             }, analyticsEnabled = analyticsEnabled, attributionEnabled = attributionEnabled,
-            automaticPageTrackingEnabled = automaticPageTrackingEnabled)
+            automaticPageTrackingEnabled = automaticPageTrackingEnabled, pushEnabled = pushEnabled)
 
     companion object {
         fun parse(context: Context, wire: Map<String, Any?>): AdapterConfiguration {
@@ -49,15 +50,23 @@ internal data class AdapterConfiguration(
                     throw CekatPushAdapterException("invalid_metadata")
                 }
                 val keys = rawKeys.map { it as String }.sorted()
-                val iconName = android.optionalString("smallNotificationIcon")
-                val icon = if (iconName != null) resolveIcon(context, iconName) else defaultIcon(context)
-                if (icon == 0) throw CekatPushAdapterException("notification_icon_required")
-                val launch = android.optionalString("launchActivityClassName")
-                    ?: context.packageManager.getLaunchIntentForPackage(context.packageName)?.component?.className
-                    ?: throw CekatPushAdapterException("launch_activity_required")
-                val className = if (launch.startsWith('.')) context.packageName + launch else launch
-                val activity = context.packageManager.getActivityInfo(ComponentName(context.packageName, className), 0)
-                if (!activity.enabled || activity.packageName != context.packageName) throw CekatPushAdapterException("invalid_launch_activity")
+                fun flag(name: String): Boolean = wire[name]?.let { it as? Boolean
+                    ?: throw CekatPushAdapterException("invalid_configuration") } ?: true
+                val pushEnabled = flag("pushEnabled")
+                // Notification display settings matter only for push; tracking-only hosts need none of them.
+                var icon = 0
+                var className = ""
+                if (pushEnabled) {
+                    val iconName = android.optionalString("smallNotificationIcon")
+                    icon = if (iconName != null) resolveIcon(context, iconName) else defaultIcon(context)
+                    if (icon == 0) throw CekatPushAdapterException("notification_icon_required")
+                    val launch = android.optionalString("launchActivityClassName")
+                        ?: context.packageManager.getLaunchIntentForPackage(context.packageName)?.component?.className
+                        ?: throw CekatPushAdapterException("launch_activity_required")
+                    className = if (launch.startsWith('.')) context.packageName + launch else launch
+                    val activity = context.packageManager.getActivityInfo(ComponentName(context.packageName, className), 0)
+                    if (!activity.enabled || activity.packageName != context.packageName) throw CekatPushAdapterException("invalid_launch_activity")
+                }
                 val rawChannels = android["channels"] ?: listOf(mapOf("id" to "cekat_default", "name" to "Notifications"))
                 if (rawChannels !is List<*>) throw CekatPushAdapterException("invalid_channels")
                 val channels = rawChannels.map { channel ->
@@ -73,11 +82,9 @@ internal data class AdapterConfiguration(
                 val disableTrackDeviceInfo = wire["disableTrackDeviceInfo"]?.let { value ->
                     value as? Boolean ?: throw CekatPushAdapterException("invalid_configuration")
                 } ?: false
-                fun flag(name: String): Boolean = wire[name]?.let { it as? Boolean
-                    ?: throw CekatPushAdapterException("invalid_configuration") } ?: true
                 return AdapterConfiguration(wire.requiredString("baseUrl"), wire.requiredString("appKey"), wire.requiredString("sdkKey"),
                     context.packageName, icon, className, channels, android.optionalString("defaultChannelId") ?: "cekat_default", color, keys,
-                    disableTrackDeviceInfo, flag("analyticsEnabled"), flag("attributionEnabled"), flag("automaticPageTrackingEnabled")).also {
+                    disableTrackDeviceInfo, flag("analyticsEnabled"), flag("attributionEnabled"), flag("automaticPageTrackingEnabled"), pushEnabled).also {
                     it.native.validate(context.packageName,
                         context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
                 }

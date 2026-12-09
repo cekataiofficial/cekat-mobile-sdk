@@ -219,6 +219,12 @@ public actor CekatPushClient: PushClient {
             let config = try await appConfiguration(configuration, epoch: epoch)
             appID = config.app_id
             if analyticsEnabled || attributionEnabled || consentDirty { scheduleAnalytics() }
+            if !configuration.pushEnabled {
+                // Tracking only: the server's iOS delivery is ignored, so neither APNs nor Firebase is needed.
+                providerReady = true
+                update(initialization: .ready, error: .some(nil))
+                return await refresh()
+            }
             try await platform.validateProvider(config.ios_delivery)
             try check(epoch)
             if config.ios_delivery == .apns {
@@ -484,6 +490,15 @@ public actor CekatPushClient: PushClient {
     }
     private func synchronize(_ epoch: UInt64, revision: UInt64) async {
         do {
+            if configuration?.pushEnabled == false {
+                // Tracking only: keep the installation session and identity current without a device token.
+                _ = try await ensureSession(nil, epoch: epoch)
+                try check(epoch)
+                guard syncRevision == revision else { return }
+                update(association: identity == nil ? .anonymous : .identified, synchronization: .synced, error: .some(nil))
+                if analyticsEnabled || attributionEnabled || consentDirty { scheduleAnalytics() }
+                return
+            }
             let device = try await device(epoch)
             try check(epoch)
             guard syncRevision == revision else { return }
@@ -1197,7 +1212,7 @@ public actor CekatPushClient: PushClient {
             let after = await platform.authorization()
             try check(epoch)
             update(authorization: after.status, display: after.display, error: .some(nil))
-            await platform.registerForRemoteNotifications()
+            if configuration?.pushEnabled != false { await platform.registerForRemoteNotifications() }
             try check(epoch)
             _ = await refresh()
             return granted ? .granted : .denied
@@ -1227,6 +1242,7 @@ public actor CekatPushClient: PushClient {
         return await open(payload, actionIdentifier: actionIdentifier)
     }
     private func receive(_ payload: NotificationPayload) async {
+        guard configuration?.pushEnabled != false else { return }
         guard configuration != nil, installation != nil else { update(error: .some(.notInitialized)); return }
         guard (try? ensureSignedIdentity()) != nil, registrationEnabled else { return }
         let epoch = generation
@@ -1237,7 +1253,7 @@ public actor CekatPushClient: PushClient {
     func receiveForwarded(_ payload: NotificationPayload, expectedGeneration: UInt64? = nil, expectedInstallationID: UUID? = nil) {
         guard expectedGeneration == nil || expectedGeneration == generation,
               expectedInstallationID == nil || expectedInstallationID == installation?.id else { return }
-        guard configuration != nil, installation != nil else { return }
+        guard configuration != nil, configuration?.pushEnabled != false, installation != nil else { return }
         guard (try? ensureSignedIdentity()) != nil, registrationEnabled else { return }
         let epoch = generation
         if let event = reserve(type: "notification_received", payload: payload), sessionReady,
@@ -1253,6 +1269,7 @@ public actor CekatPushClient: PushClient {
     }
     private func open(_ payload: NotificationPayload, actionIdentifier: String?, awaitReporting: Bool = true) async -> NotificationOpen? {
         guard configuration != nil else { update(error: .some(.notInitialized)); return nil }
+        guard configuration?.pushEnabled != false else { return nil }
         guard (try? ensureSignedIdentity()) != nil else { return nil }
         // Pre-enrollment taps are returned to the host only, never replayed into a later account.
         guard registrationEnabled, sessionReady else { return NotificationOpen(payload: payload, actionIdentifier: actionIdentifier) }

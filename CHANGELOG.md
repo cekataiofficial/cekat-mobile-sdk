@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add `pushEnabled` (default `true`) to initialization configuration on every platform. Set it to `false` to use the SDK for event tracking only: Android needs no Firebase setup, notification icon or launch Activity, and creates no notification channels; iOS needs no APNs or Firebase setup and ignores the backend's `ios_delivery`. Turning it on in a later app version enrolls the same installation for push, keeping its tracking history.
+- Replace the root README with a short setup guide for each platform, in tracking-only and push modes. The previous overview is now [docs/reference.md](docs/reference.md).
 - **Breaking:** Kotlin packages, Android namespaces and the Maven group move from `dev.cekat` to `ai.cekat` (for example `ai.cekat.mobile.CekatPushClient`). Stored installations are kept: the preferences file, keystore alias and backup rule path keep their original names.
 - Publish the Android SDK to Maven Central as `ai.cekat:cekat-mobile`, and the iOS SDK through Swift Package Manager from this repository's release tags.
 - Add `scripts/release/bump-version.sh` to set one release version everywhere, and the CI and release workflows that test every package and publish them.

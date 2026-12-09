@@ -48,6 +48,8 @@ extract 'React Native package-lock.json'       packages/react-native/package-loc
 extract 'React Native Android build.gradle'    packages/react-native/android/build.gradle        "s/^version = '([^']+)'.*/\1/p"
 extract 'React Native iOS podspec CekatMobile dep' packages/react-native/ios/CekatPushExpo.podspec "s/.*s\.dependency 'CekatMobile', '([^']+)'.*/\1/p"
 extract 'React Native package-lock.json root package' packages/react-native/package-lock.json '/^    "": \{/,/^    \}/s/^      "version": "([^"]+)".*/\1/p'
+extract 'Root README Android snippet'         README.md                                         's/.*ai\.cekat:cekat-mobile:([0-9A-Za-z.+-]+).*/\1/p'
+extract 'Root README iOS SPM snippet'          README.md                                         's/.*cekat-mobile-sdk\.git", from: "([^"]+)".*/\1/p'
 extract 'Android README install snippet'       android/README.md                                 's/.*ai\.cekat:cekat-mobile:([0-9A-Za-z.+-]+).*/\1/p'
 extract 'Android integration install snippet'  android/docs/source-integration.md                's/.*ai\.cekat:cekat-mobile:([0-9A-Za-z.+-]+).*/\1/p'
 extract 'iOS README SPM snippet'               ios/README.md                                     's/.*cekat-mobile-sdk\.git", from: "([^"]+)".*/\1/p'

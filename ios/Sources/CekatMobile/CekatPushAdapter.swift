@@ -62,7 +62,7 @@ import FirebaseMessaging
             }
         }
         if let existing = self.configuration, existing != parsed { throw CekatPushAdapterError(code: "configuration_changed") }
-        try installLifecycleForwarding()
+        if parsed.native.pushEnabled { try installLifecycleForwarding() }
         if client == nil {
             self.configuration = parsed
             let keys = parsed.metadataKeys
@@ -259,6 +259,9 @@ import FirebaseMessaging
     /// Install once after existing delegates. Delegate replacement afterward is rejected,
     /// avoiding cycles when a host wraps this proxy in another delegate chain.
     public func installLifecycleForwarding() throws {
+        // A tracking-only build leaves the host's notification delegates untouched.
+        if let bundled = Bundle.main.object(forInfoDictionaryKey: "CekatPushConfiguration") as? [String: Any],
+           (bundled["pushEnabled"] as? NSNumber)?.boolValue == false { return }
         let center = UNUserNotificationCenter.current()
         if let proxy = forwardingProxy {
             guard center.delegate === proxy else {

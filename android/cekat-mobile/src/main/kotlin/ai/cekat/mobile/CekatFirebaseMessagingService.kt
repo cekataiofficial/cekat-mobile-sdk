@@ -47,6 +47,7 @@ internal object PushRuntimeBridge {
         val storage = PushStorage(context, clock)
         if (storage.notificationsDisabled) return
         val config = storage.configuration() ?: return
+        if (!config.pushEnabled) return
         val payload = try { NotificationPayload.parse(message.data) } catch (_: Exception) { return }
         // Notification+data background delivery is displayed by FCM, not by a second local notification.
         if (message.notification != null) return

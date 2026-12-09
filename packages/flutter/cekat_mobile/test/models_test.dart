@@ -19,6 +19,13 @@ void main() {
     expect(state.error!.nativeCode, 'unauthorized');
     expect(() => state.channelStates['other'] = ChannelStatus.enabled, throwsUnsupportedError);
   });
+  test('configuration sends pushEnabled, defaulting to push on', () {
+    const push = CekatPushConfiguration(baseUrl: 'https://api.example.com', appKey: 'app', sdkKey: 'sdk');
+    expect(push.toMap()['pushEnabled'], true);
+    const trackingOnly = CekatPushConfiguration(baseUrl: 'https://api.example.com', appKey: 'app', sdkKey: 'sdk', pushEnabled: false);
+    expect(trackingOnly.toMap()['pushEnabled'], false);
+    expect(trackingOnly.toMap().containsKey('android'), false);
+  });
   test('preference version overflow fails instead of truncating', () {
     expect(() => CekatPushState.fromMap({'installationId': null, 'appId': null, 'observedAt': null, 'preferenceVersion': 9007199254740992}), throwsFormatException);
   });

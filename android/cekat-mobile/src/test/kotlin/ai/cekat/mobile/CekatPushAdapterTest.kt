@@ -137,6 +137,13 @@ class CekatPushAdapterTest {
         assertFailsWith<CekatPushAdapterException> { AdapterConfiguration.parse(app, config() + ("disableTrackDeviceInfo" to "true")) }
     }
 
+    @Test fun bridgeTrackingOnlyNeedsNoAndroidNotificationSettings() {
+        val trackingOnly = AdapterConfiguration.parse(app, config() - "android" + ("pushEnabled" to false)).native
+        assertFalse(trackingOnly.pushEnabled)
+        assertTrue(AdapterConfiguration.parse(app, config()).native.pushEnabled)
+        assertFailsWith<CekatPushAdapterException> { AdapterConfiguration.parse(app, config() + ("pushEnabled" to "false")) }
+    }
+
     @Test fun bridgeParsesCollectionFlagsBeforeBootstrap() {
         val defaults = AdapterConfiguration.parse(app, config() - "analyticsEnabled" - "attributionEnabled").native
         assertTrue(defaults.analyticsEnabled); assertTrue(defaults.attributionEnabled); assertTrue(defaults.automaticPageTrackingEnabled)

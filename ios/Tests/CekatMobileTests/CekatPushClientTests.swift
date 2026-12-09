@@ -470,6 +470,53 @@ struct CekatPushClientTests {
         #expect(await resumed.platform.deviceInfoReads() == 0)
     }
 
+    @Test func trackingOnlyNeedsNoProviderAndIgnoresTokens() async throws {
+        let f = RuntimeFixture()
+        // The server still reports a delivery provider, but neither Firebase nor an APNs environment exists.
+        await f.transport.setDelivery("fcm")
+        await f.platform.setFCMUnavailable(true)
+        await f.platform.setEnvironment(nil)
+        let config = PushClientConfiguration(baseURL: URL(string: "https://api.example.com")!, appKey: "app_test",
+            sdkKey: "sdk_v1_test", applicationIdentifier: "dev.test", attributionEnabled: false,
+            automaticPageTrackingEnabled: false, pushEnabled: false)
+        let state = try await f.client.initialize(config)
+        #expect(state.initialization == .ready)
+        #expect(state.association == .anonymous)
+        #expect(state.synchronization == .synced)
+        #expect(state.error == nil)
+        try await f.client.trackEvent("checkout_started")
+        _ = try await waitForRequest("activity-events", transport: f.transport)
+        await f.client.applicationDidRegisterForRemoteNotifications(deviceToken: Data([1]))
+        let identified = await f.client.identify(jane)
+        #expect(identified.association == .identified)
+        #expect(identified.error == nil)
+        #expect(await f.platform.counts().1 == 0)
+        #expect(await f.client.handleRemoteNotification(notificationData()) != nil)
+        let requests = await f.transport.recorded()
+        #expect(requests.contains { $0.url!.path.hasSuffix("/identity") })
+        #expect(!requests.contains { $0.httpMethod == "PUT" && !$0.url!.path.hasSuffix("consent") })
+        #expect(!requests.contains { $0.url!.path.contains("/events") })
+        #expect(try requests.filter { $0.httpBody != nil }.allSatisfy { try body($0)["push"] == nil })
+    }
+    @Test func enablingPushLaterEnrollsTheSameTrackingInstallation() async throws {
+        let tracking = RuntimeFixture()
+        let base = PushClientConfiguration(baseURL: URL(string: "https://api.example.com")!, appKey: "app_test",
+            sdkKey: "sdk_v1_test", applicationIdentifier: "dev.test", attributionEnabled: false, pushEnabled: false)
+        _ = try await tracking.client.initialize(base)
+        try await tracking.client.trackEvent("checkout_started")
+        _ = try await waitForRequest("activity-events", transport: tracking.transport)
+        let id = tracking.storage.loadInstallation().id
+        // The next app version turns push on; the same installation and secret are promoted in place.
+        let upgraded = RuntimeFixture(storage: tracking.storage, transport: tracking.transport)
+        _ = try await upgraded.client.initialize(.init(baseURL: base.baseURL, appKey: base.appKey, sdkKey: base.sdkKey,
+            applicationIdentifier: base.applicationIdentifier, attributionEnabled: false))
+        await upgraded.client.applicationDidRegisterForRemoteNotifications(deviceToken: Data([1]))
+        #expect(upgraded.storage.loadInstallation().id == id)
+        #expect(await upgraded.client.state().synchronization == .synced)
+        #expect(await upgraded.transport.registeredToken(for: id) == "fcm-test-token")
+        #expect(!(await upgraded.transport.recorded()).contains { $0.httpMethod == "DELETE" })
+    }
+
     @Test func unregisteredBootstrapIsReadyWhileServerIsUnreachable() async throws {
         let f = RuntimeFixture()
         let config = PushClientConfiguration(baseURL: URL(string: "https://api.example.com")!, appKey: "app_test",

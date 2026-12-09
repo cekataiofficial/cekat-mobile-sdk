@@ -10,6 +10,8 @@
 6. Inspect `state().value`: installation/app IDs, association (`ANONYMOUS` or `IDENTIFIED`), provider, sync, preferences counter and typed errors. Call `refresh()` after device changes; token callbacks, permission results and Activity resume refresh automatically.
 7. On logout, call `logout()`: revoke push and analytics using the current installation session, discard/rotate installation ID and secret, clear identity-local queues/preferences/displayed notifications, and register a new anonymous installation. Local rotation still happens when a DELETE fails; the returned error then reports `LOGOUT` (remote revocation could not be guaranteed). `unregister()` disables and deletes **push only**, retaining the installation and identity used by analytics and attribution. Explicit `initialize` or `identify` resumes push enrollment.
 
+**Event tracking only.** Set `pushEnabled = false` to use the SDK without push. Firebase, `google-services.json`, `smallNotificationIcon`, `launchActivityClassName` and channels are then not needed: the SDK never fetches an FCM token, creates no notification channels, and ignores incoming messages and notification intents. `state.provider` stays `UNAVAILABLE`. If the app has its own FCM service, remove the SDK service with `tools:node="remove"` (see below). Turning `pushEnabled` on in a later app version registers the token on the same installation, keeping its activity history. Identified installations attach the token at the next `identify`.
+
 ```kotlin
 val push = CekatPushClient(applicationContext)
 val state = push.initialize(PushClientConfiguration(

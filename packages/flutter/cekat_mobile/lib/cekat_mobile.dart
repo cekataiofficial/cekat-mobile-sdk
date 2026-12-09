@@ -118,20 +118,18 @@ class CekatPush implements CekatFlutterApi {
       rethrow;
     }
   }
-  Future<CekatPushState> logout() => _revoke('logout');
-  Future<CekatPushState> unregister() => _revoke('unregister');
-  Future<CekatPushState> _revoke(String command) async {
+  Future<CekatPushState> logout() async {
     // Cancel replies already in flight while retaining the immutable provider
-    // for session renewal. Unregister only changes push registration.
+    // until revocation finishes, since it may need to renew the session.
     _providerEpoch++;
     _clearPendingOpens();
     final epoch = _providerEpoch;
     final provider = _provider;
     try {
-      return await _state(command);
+      return await _state('logout');
     }
     finally {
-      if (command == 'logout' && epoch == _providerEpoch && identical(provider, _provider)) _cancelProvider();
+      if (epoch == _providerEpoch && identical(provider, _provider)) _cancelProvider();
     }
   }
   Future<CekatPushState> setPreferences(Map<String, bool> categories) => _state('setPreferences', Map<String, Object?>.from(categories));

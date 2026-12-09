@@ -109,7 +109,7 @@ data class PushClientConfiguration(
 
 enum class InitializationStatus { NOT_INITIALIZED, READY, FAILED, CLOSED }
 enum class ProviderStatus { UNAVAILABLE, FETCHING, READY, FAILED }
-enum class AssociationStatus { ANONYMOUS, REGISTERING, IDENTIFIED, UNREGISTERED, FAILED }
+enum class AssociationStatus { ANONYMOUS, REGISTERING, IDENTIFIED, FAILED }
 enum class SyncStatus { IDLE, SYNCING, SYNCED, FAILED }
 enum class PushErrorCode { CONFIGURATION, PROVIDER, AUTHENTICATION, NETWORK, SERVER, CONFLICT, INVALID_RESPONSE, INVALID_PAYLOAD, DISPLAY, PERMISSION, LOGOUT }
 data class PushError(val code: PushErrorCode, val operation: String, val httpStatus: Int? = null)
@@ -142,7 +142,6 @@ interface PushClient {
     suspend fun identify(identity: PushIdentity): PushState
     suspend fun identify(tokenProvider: IdentityTokenProvider): PushState
     suspend fun logout(): PushState
-    suspend fun unregister(): PushState
     suspend fun setPreferences(categories: Map<String, Boolean>): PushState
     suspend fun reportAction(metadata: Map<String, String> = emptyMap())
     suspend fun trackEvent(eventName: String, properties: Map<String, String> = emptyMap())

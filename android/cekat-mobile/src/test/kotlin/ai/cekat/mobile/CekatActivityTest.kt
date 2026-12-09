@@ -235,23 +235,23 @@ class CekatActivityTest {
         assertFalse(PushStorage(app, Clock.systemUTC()) { key }.consentDirty)
     }
 
-    @Test fun failedOptOutIsRetriedWhileUnregisteredWithAttributionOff() = runTest {
+    @Test fun failedOptOutIsRetriedInTrackingOnlyModeWithAttributionOff() = runTest {
         val http = Http(); val dispatcher = UnconfinedTestDispatcher(testScheduler)
         val sdk = make(http, dispatcher)
-        sdk.initialize(config.copy(attributionEnabled = false)); sdk.unregister()
+        val trackingOnly = config.copy(attributionEnabled = false, pushEnabled = false)
+        sdk.initialize(trackingOnly)
         http.failConsent = true
         assertFailsWith<PushFailure> { sdk.setAnalyticsEnabled(false) }
         sdk.close(); http.failConsent = false
         val before = http.calls.size
-        // Automatic bootstrap keeps the installation unregistered.
         val restarted = make(http, dispatcher)
-        restarted.initializeLocally(config.copy(attributionEnabled = false), resume = false); restarted.refresh()
-        // The renewal itself carries the opt-out, without re-registering push.
+        restarted.initializeLocally(trackingOnly); restarted.refresh()
+        // The renewal itself carries the opt-out, without registering push.
         val renewal = http.calls.drop(before).single { it.method == "POST" && it.url.endsWith("/installations") }.body!!
         assertFalse(renewal.getBoolean("analytics_enabled"))
         assertFalse(renewal.has("push"))
         assertFalse(PushStorage(app, Clock.systemUTC()) { key }.consentDirty)
-        assertEquals(AssociationStatus.UNREGISTERED, restarted.state().value.association)
+        assertEquals(AssociationStatus.ANONYMOUS, restarted.state().value.association)
     }
 
     @Test fun logoutRevokesTheInstallationThatRenewalRotatedTo() = runTest {
@@ -462,11 +462,4 @@ class CekatActivityTest {
         assertTrue(http.calls.none { it.method == "DELETE" })
     }
 
-    @Test fun unregisterWorksInTrackingOnlyMode() = runTest {
-        val http = Http()
-        val sdk = make(http, UnconfinedTestDispatcher(testScheduler))
-        sdk.initialize(config.copy(attributionEnabled = false, pushEnabled = false)); advanceUntilIdle()
-        assertEquals(AssociationStatus.UNREGISTERED, sdk.unregister().association)
-        assertFalse(http.calls.any { it.body?.has("token") == true })
-    }
 }

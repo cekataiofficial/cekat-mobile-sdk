@@ -153,7 +153,7 @@ class CekatPushClient internal constructor(
     }
 
     /** Local readiness precedes network enrollment so adapters can safely consume startup intents. */
-    internal fun initializeLocally(config: PushClientConfiguration, resume: Boolean = true): PushState {
+    internal fun initializeLocally(config: PushClientConfiguration): PushState {
         synchronized(lock) {
             check(!closed) { "client is closed" }
             try {
@@ -178,16 +178,10 @@ class CekatPushClient internal constructor(
                 attributionEnabled = effective.attributionEnabled
                 collectionEpoch++; attributionEpoch++
                 if (!analyticsEnabled) { activityPending.clear(); lastActivity.clear() }
-                if (resume) storage.notificationsDisabled = false
-                val disabled = storage.notificationsDisabled
                 if (session == null) session = newSession(null)
                 mutableState.value = mutableState.value.copy(initialization = InitializationStatus.READY,
-                    installationId = if (disabled) null else storage.installationId, preferenceVersion = storage.preferenceVersion,
-                    association = if (disabled) AssociationStatus.UNREGISTERED
-                        else if (mutableState.value.association == AssociationStatus.UNREGISTERED) AssociationStatus.ANONYMOUS
-                        else mutableState.value.association,
-                    sync = if (disabled) SyncStatus.IDLE else mutableState.value.sync,
-                    provider = if (disabled || !effective.pushEnabled) ProviderStatus.UNAVAILABLE else mutableState.value.provider,
+                    installationId = storage.installationId, preferenceVersion = storage.preferenceVersion,
+                    provider = if (!effective.pushEnabled) ProviderStatus.UNAVAILABLE else mutableState.value.provider,
                     capabilities = notifications.capabilities(config, storage.permissionPrompted), error = null)
                 application.unregisterActivityLifecycleCallbacks(lifecycle)
                 application.registerActivityLifecycleCallbacks(lifecycle)
@@ -237,7 +231,6 @@ class CekatPushClient internal constructor(
         val next = synchronized(lock) {
             checkReady()
             transitionAttributionOwner(configuration!!, attributionFingerprint(source))
-            storage.notificationsDisabled = false
             invalidateSession()
             activityPending.clear()
             newSession(source).also {
@@ -281,7 +274,7 @@ class CekatPushClient internal constructor(
                 // Activity and attribution run after this operation, so they never use up the registration timeout.
                 collect = sessionValid(current)
             }
-            if (config.pushEnabled && !storage.notificationsDisabled && !pushSynced) {
+            if (config.pushEnabled && !pushSynced) {
                 val push = pushBody(current, config)
                 if (!sessionValid(current)) renew(current, config, push) else {
                     val response = sessionRequest(current, "PUT", "/installations/${storage.installationId}", push.toString(), "refresh", 200)
@@ -290,9 +283,9 @@ class CekatPushClient internal constructor(
             }
             synchronized(lock) {
                 ensureCurrent(current)
-                mutableState.value = mutableState.value.copy(installationId = if (storage.notificationsDisabled) null else storage.installationId, appId = appId,
+                mutableState.value = mutableState.value.copy(installationId = storage.installationId, appId = appId,
                     preferenceVersion = storage.preferenceVersion, provider = if (!pushActiveLocked()) ProviderStatus.UNAVAILABLE else ProviderStatus.READY,
-                    association = if (storage.notificationsDisabled) AssociationStatus.UNREGISTERED else if (current.source == null) AssociationStatus.ANONYMOUS else AssociationStatus.IDENTIFIED,
+                    association = if (current.source == null) AssociationStatus.ANONYMOUS else AssociationStatus.IDENTIFIED,
                     sync = if (collectionFailure == null) SyncStatus.SYNCED else SyncStatus.FAILED,
                     capabilities = notifications.capabilities(config, storage.permissionPrompted), error = collectionFailure)
             }
@@ -346,7 +339,7 @@ class CekatPushClient internal constructor(
     }
     /** The push body when a token is already known, without waiting for the provider; otherwise null. */
     private suspend fun cachedPushBody(current: Session, config: PushClientConfiguration): JSONObject? {
-        if (!config.pushEnabled || storage.notificationsDisabled || synchronized(lock) { ensureCurrent(current); providerToken } == null) return null
+        if (!config.pushEnabled || synchronized(lock) { ensureCurrent(current); providerToken } == null) return null
         return pushBody(current, config)
     }
     private suspend fun fetchProviderToken(current: Session): String {
@@ -434,11 +427,11 @@ class CekatPushClient internal constructor(
         if (consent == analyticsEnabled && storage.consentDirty) storage.consentDirty = false
     }
     /**
-     * The push body a renewal should carry: none while notifications are unregistered, and only an already
+     * The push body a renewal should carry: none while push is off, and only an already
      * known token while analytics or attribution need the session, so they never wait on the provider.
      */
     private suspend fun renewalPush(current: Session, config: PushClientConfiguration): JSONObject? = when {
-        !config.pushEnabled || storage.notificationsDisabled -> null
+        !config.pushEnabled -> null
         synchronized(lock) { analyticsEnabled || attributionEnabled } -> cachedPushBody(current, config)
         else -> pushBody(current, config)
     }
@@ -767,26 +760,6 @@ class CekatPushClient internal constructor(
         }
         reportEvent(current, item)
     }
-    override suspend fun unregister(): PushState {
-        val current = synchronized(lock) { checkReady(); session } ?: return mutableState.value
-        var deleted = false
-        operation(current, "unregister") {
-            val config = config(current)
-            loadConfiguration(current, config)
-            if (!sessionValid(current)) renew(current, config, renewalPush(current, config))
-            sessionRequest(current, "DELETE", "/installations/${storage.installationId}", null, "unregister", 204)
-            deleted = true
-        }
-        synchronized(lock) {
-            if (deleted && isCurrent(current)) {
-                storage.notificationsDisabled = true
-                pending.clear(); notifications.clearDisplayed()
-                mutableState.value = mutableState.value.copy(installationId = null,
-                    association = AssociationStatus.UNREGISTERED, sync = SyncStatus.IDLE, error = null)
-            }
-        }
-        return mutableState.value
-    }
     override suspend fun logout(): PushState {
         val deleting = synchronized(lock) {
             checkReady()
@@ -807,7 +780,7 @@ class CekatPushClient internal constructor(
         try {
             inSession(deleting) { syncMutex.withLock { withTimeout(18_000) {
                 if (storage.installationSecret != null) {
-                    // Revoking the installation also unregisters its push, so one request covers both.
+                    // Revoking the installation also stops its push, so one request covers both.
                     analyticsRequest(deleting, { "/installations/${storage.installationId}?scope=installation" }, null, "logout", setOf(204), method = "DELETE")
                 }
             } } }
@@ -867,7 +840,7 @@ class CekatPushClient internal constructor(
         catch (_: Exception) { synchronized(lock) { if (!closed) updateError(PushError(PushErrorCode.INVALID_PAYLOAD, "message")) }; return }
         val localId = message.messageId
         val display = synchronized(lock) {
-            if (closed || storage.notificationsDisabled) return
+            if (closed) return
             val config = configuration ?: return
             val nonce = storage.nonce
             if (message.notification != null && !lifecycle.isForeground) null else {
@@ -1067,8 +1040,8 @@ class CekatPushClient internal constructor(
     }
     private fun config(current: Session): PushClientConfiguration = synchronized(lock) { ensureCurrent(current); configuration!! }
     private fun newSession(source: IdentitySource?) = Session(generation, source, SupervisorJob(scope.coroutineContext[Job]))
-    /** Push is configured on and not opted out by [unregister]. Callers hold [lock]. */
-    private fun pushActiveLocked() = configuration?.pushEnabled != false && !storage.notificationsDisabled
+    /** Push is configured on for this app. Callers hold [lock]. */
+    private fun pushActiveLocked() = configuration?.pushEnabled != false
     private fun checkReady() { check(!closed && configuration != null && mutableState.value.initialization == InitializationStatus.READY) { "initialize client first" } }
     private fun isCurrent(current: Session) = !closed && session === current && generation == current.generation && current.job.isActive
     private fun ensureCurrent(current: Session) { if (!isCurrent(current)) throw CancellationException("identity changed") }

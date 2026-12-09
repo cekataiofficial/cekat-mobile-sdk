@@ -141,7 +141,7 @@ internal class PushNotifications(private val context: Context, private val clock
             val rich = builder().setLargeIcon(bitmap).setStyle(NotificationCompat.BigPictureStyle()
                 .bigPicture(bitmap).bigLargeIcon(null as Bitmap?).also { style -> body?.let { style.setSummaryText(it) } })
             // Only replace a notification that is still showing: never resurrect one the user dismissed
-            // or one removed by logout, identity change or unregister.
+            // or one removed by logout or identity change.
             synchronized(postLock) {
                 if (manager.activeNotifications.any { it.tag == tag && it.id == 0 })
                     NotificationManagerCompat.from(context).notify(tag, 0, rich.build())

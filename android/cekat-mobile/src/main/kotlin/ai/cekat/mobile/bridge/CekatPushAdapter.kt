@@ -117,10 +117,10 @@ class CekatPushAdapter internal constructor(
     }
 
     suspend fun initialize(configuration: Map<String, Any?>): Map<String, Any?> = guarded {
-        initialize(configuration, resume = true)
+        initializeParsed(configuration)
     }
 
-    private suspend fun initialize(configuration: Map<String, Any?>, resume: Boolean): Map<String, Any?> {
+    private suspend fun initializeParsed(configuration: Map<String, Any?>): Map<String, Any?> {
         val parsed = AdapterConfiguration.parse(context, configuration)
         val bootstrapResource = context.resources.getIdentifier("cekat_push_configuration", "string", context.packageName)
         if (bootstrapResource != 0) {
@@ -133,7 +133,7 @@ class CekatPushAdapter internal constructor(
             this.configuration = parsed
         }
         return withContext(dispatcher) {
-            val local = if (client is CekatPushClient) client.initializeLocally(parsed.native, resume) else client.initialize(parsed.native)
+            val local = if (client is CekatPushClient) client.initializeLocally(parsed.native) else client.initialize(parsed.native)
             synchronized(lock) {
                 observeGenerationLocked(local)
                 if (local.initialization == InitializationStatus.READY) flushStartupIntentsLocked()
@@ -147,7 +147,7 @@ class CekatPushAdapter internal constructor(
     suspend fun initializeFromResources(): Map<String, Any?>? = guarded {
         val resource = context.resources.getIdentifier("cekat_push_configuration", "string", context.packageName)
         if (resource == 0) return@guarded null
-        initialize(AdapterConfiguration.resourceMap(context.resources.getString(resource)), resume = false)
+        initializeParsed(AdapterConfiguration.resourceMap(context.resources.getString(resource)))
     }
 
     suspend fun identify(identity: Map<String, Any?>): Map<String, Any?> = guarded {
@@ -182,17 +182,6 @@ class CekatPushAdapter internal constructor(
     }
 
     suspend fun logout(): Map<String, Any?> = transitionCommand { client.logout() }
-    /** Push-only revocation retains the verified provider for analytics session renewal. */
-    suspend fun unregister(): Map<String, Any?> = guarded {
-        synchronized(lock) {
-            requireReadyLocked()
-            // The runtime retires the generation it issued the command under. Events for this call,
-            // such as a renewal's token request, need a fresh one or the runtime rejects them.
-            transitionLocked()
-        }
-        withContext(dispatcher) { client.unregister() }
-        getState()
-    }
 
     private suspend fun transitionCommand(command: suspend () -> PushState): Map<String, Any?> = guarded {
         val provider = synchronized(lock) {

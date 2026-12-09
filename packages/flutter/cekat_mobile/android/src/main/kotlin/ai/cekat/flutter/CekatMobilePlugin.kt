@@ -53,7 +53,6 @@ class CekatMobilePlugin : FlutterPlugin, ActivityAware, CekatHostApi, PluginRegi
                     "identify" -> adapter.identify(arguments)
                     "identifyVerified" -> adapter.identifyVerified(arguments["identityIdentifier"] as String)
                     "logout" -> adapter.logout()
-                    "unregister" -> adapter.unregister()
                     "refresh" -> adapter.refresh()
                     "setPreferences" -> adapter.setPreferences(arguments)
                     "reportAction" -> { adapter.reportAction(arguments); emptyMap() }

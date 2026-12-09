@@ -11,7 +11,7 @@ Native Android/iOS push and activity SDKs with Flutter and React Native adapters
 - Asserted identity or business-signed identity token enrollment after login.
 - SDK-managed, memory-only installation sessions with renewal and device/token/permission refresh.
 - Versioned category preferences, notification receipt/open/action reporting, and account-isolated pending events.
-- Logout revocation and credential rotation followed by fresh anonymous enrollment; explicit unregister stops push without disabling analytics or attribution.
+- Logout revocation and credential rotation followed by fresh anonymous enrollment; category preferences, including a `*` switch that turns all notifications off, without affecting analytics or attribution.
 - Template-defined notification data, configurable Android channels, and host-owned tap navigation.
 - iOS notification service extension for a single HTTPS image; Expo prebuild automates it and CocoaPods hosts can generate it during installation. Carousel and timer presentation are not supported.
 - Automatic device identifier, manufacturer, model and phone/tablet classification; set `disableTrackDeviceInfo: true` in initialization configuration to omit them.
@@ -38,7 +38,7 @@ Start with the platform guide for installation instructions and complete lifecyc
 - [Flutter adapter](../packages/flutter/cekat_mobile/README.md): the `cekat_mobile` pub.dev plugin, private generated Pigeon channels, and a [runnable Android/iOS example](../packages/flutter/cekat_mobile/example/README.md).
 - [React Native/Expo adapter](../packages/react-native/README.md): the `@cekatai/react-native-push` npm package, one Expo Module, configuration plugin, bare Expo-module integration instructions, and a [runnable Expo example](../examples/expo/README.md).
 
-Expo Go is unsupported: Cekat requires a custom development/production binary. Default adapters own messaging; `firebase_messaging`, `@react-native-firebase/messaging`, and automatic `expo-notifications` coexistence are not supported. Installation guides specify one native client and one notification-routing consumer, native bootstrap, callback ownership, and account-scoped pending opens. Native sessions/secrets remain native; verified-token callbacks are unavailable without their attached Dart/JS runtime and must be restored after login/runtime recovery. Keep the old host token provider available until logout/unregister settles so remote revocation can renew an expired session.
+Expo Go is unsupported: Cekat requires a custom development/production binary. Default adapters own messaging; `firebase_messaging`, `@react-native-firebase/messaging`, and automatic `expo-notifications` coexistence are not supported. Installation guides specify one native client and one notification-routing consumer, native bootstrap, callback ownership, and account-scoped pending opens. Native sessions/secrets remain native; verified-token callbacks are unavailable without their attached Dart/JS runtime and must be restored after login/runtime recovery. Keep the old host token provider available until logout settles so remote revocation can renew an expired session.
 
 The business supplies the Pushapp base URL, `appKey`, publishable `sdkKey`, notification categories, and Android channel IDs. Configure the host's exact application ID or bundle identifier. HTTPS is required except loopback HTTP in debug builds.
 
@@ -51,7 +51,7 @@ If using native bootstrap, set the same option in the bootstrap configuration an
 3. After login, call `identify(PushIdentity)` or identify with an `IdentityTokenProvider`, according to the business's identity enforcement setting.
 4. Request notification permission from contextual host UI and forward token/settings changes.
 5. Consume notification opens through one callback/stream path. The host validates data, authorizes access, and performs navigation.
-6. Call `logout()` at sign-out. Use `unregister()` to stop push enrollment until explicitly resumed; analytics and attribution have separate controls.
+6. Call `logout()` at sign-out. For an in-app "all notifications off" switch, call `setPreferences` with `"*": false`; analytics and attribution have separate controls.
 
 Do not pass host OIDC access tokens or dashboard credentials as installation sessions. Verified identity tokens must be signed by the business server; the provider owns secure token caching, supplies a stable local account identifier, and refreshes rejected or expired tokens. For sensitive notifications, use backend-enforced verified identity rather than trusting client-asserted email/phone.
 
@@ -118,7 +118,7 @@ From the repository root:
 bash scripts/verify-contracts.sh
 ```
 
-Current adapter verification: 64 Android native/bridge tests and native assembly, 61 Swift Foundation/bridge tests, 14 Flutter tests plus analysis, and 37 React Native/runtime/plugin tests plus TypeScript build passed. Flutter and Expo Android samples and CocoaPods iOS simulator apps compiled. Android emulator smoke exercised native state through both framework surfaces. An isolated iOS real-HTTP smoke exercised enrollment, preference update, unregister and disabled bootstrap. These checks do not prove physical FCM/APNs delivery.
+Current adapter verification: 64 Android native/bridge tests and native assembly, 61 Swift Foundation/bridge tests, 14 Flutter tests plus analysis, and 37 React Native/runtime/plugin tests plus TypeScript build passed. Flutter and Expo Android samples and CocoaPods iOS simulator apps compiled. Android emulator smoke exercised native state through both framework surfaces. An isolated iOS real-HTTP smoke exercised enrollment and preference update. These checks do not prove physical FCM/APNs delivery.
 
 ## Security and operations
 

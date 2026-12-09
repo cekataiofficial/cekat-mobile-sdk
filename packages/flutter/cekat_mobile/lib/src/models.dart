@@ -13,7 +13,7 @@ T _enum<T extends Enum>(List<T> values, Object? value) => values.firstWhere(
 
 enum InitializationStatus { uninitialized, ready, failed, closed }
 enum ProviderStatus { unavailable, waitingForApns, fetching, ready, failed }
-enum AssociationStatus { anonymous, pending, identified, unregistered, failed }
+enum AssociationStatus { anonymous, pending, identified, failed }
 enum SyncStatus { idle, syncing, synced, failed }
 enum AuthorizationStatus { notDetermined, authorized, denied, provisional, restricted }
 enum DisplayCapability { enabled, appDisabled, channelDisabled, permissionDenied, unknown }

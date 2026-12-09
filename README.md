@@ -383,6 +383,8 @@ With push on, don't use `expo-notifications` or `@react-native-firebase/messagin
 | Record a screen | `trackPage(name)`: use fixed names like `Checkout`, not user data |
 | Link the device to a user | `identify(...)` after login |
 | Sign out | `logout()` |
+| Let users turn off some notifications | `setPreferences({"promotions": false})`: use your templates' category names |
+| Let users turn off all notifications | `setPreferences({"*": false})`: include the other categories too, so they apply again when `"*"` is turned back on |
 | Stop tracking | `setAnalyticsEnabled(false)` / `setAttributionEnabled(false)` |
 | Check status and errors | `state()` (native) / `getState()` (Flutter, React Native) |
 

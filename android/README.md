@@ -1,6 +1,6 @@
 # Cekat Mobile Android SDK
 
-`cekat-mobile` implements the current Pushapp SDK API: config discovery, anonymous installation, Keystore-encrypted installation secret, in-memory 15-minute sessions, asserted/business-signed identification, device refresh, preferences, receipt/open/action events, logout rotation and explicit unregister. Hosts configure template notification channels and own navigation. Firebase presentation and transport IDs remain separate from arbitrary flat template data.
+`cekat-mobile` implements the current Pushapp SDK API: config discovery, anonymous installation, Keystore-encrypted installation secret, in-memory 15-minute sessions, asserted/business-signed identification, device refresh, preferences, receipt/open/action events, and logout rotation. Hosts configure template notification channels and own navigation. Firebase presentation and transport IDs remain separate from arbitrary flat template data.
 
 - Minimum Android API: 24; compile/target SDK: 35.
 - Published to Maven Central as `ai.cekat:cekat-mobile:0.1.0`; the Flutter and React Native adapters depend on the same artifact. AndroidX and core-library desugaring are required in API-24/25 consuming apps.

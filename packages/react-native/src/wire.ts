@@ -37,7 +37,7 @@ export function stateFromWire(value: unknown): PushState {
     preferenceVersion: s.preferenceVersion as number,
     initialization: member(s.initialization, ['uninitialized', 'ready', 'failed', 'closed']),
     provider: member(s.provider, ['unavailable', 'waiting_for_apns', 'fetching', 'ready', 'failed']),
-    association: member(s.association, ['anonymous', 'pending', 'identified', 'unregistered', 'failed']),
+    association: member(s.association, ['anonymous', 'pending', 'identified', 'failed']),
     sync: member(s.sync, ['idle', 'syncing', 'synced', 'failed']),
     authorization: member(s.authorization, ['not_determined', 'authorized', 'denied', 'provisional', 'restricted']),
     displayCapability: member(s.displayCapability, ['enabled', 'app_disabled', 'channel_disabled', 'permission_denied', 'unknown']),

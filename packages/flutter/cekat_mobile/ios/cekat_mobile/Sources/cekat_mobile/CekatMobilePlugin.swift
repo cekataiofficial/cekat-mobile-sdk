@@ -48,7 +48,6 @@ public final class CekatMobilePlugin: NSObject, FlutterPlugin, CekatHostApi {
                 case "identify": result = try await adapter.identify(args)
                 case "identifyVerified": result = try await adapter.identifyVerified(identityIdentifier: try string(args, "identityIdentifier"))
                 case "logout": result = try await adapter.logout()
-                case "unregister": result = try await adapter.unregister()
                 case "refresh": result = try await adapter.refresh()
                 case "setPreferences": result = try await adapter.setPreferences(args)
                 case "reportAction": try await adapter.reportAction(metadata: args); result = [:]

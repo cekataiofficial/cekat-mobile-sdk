@@ -114,7 +114,7 @@ public enum PushConfigurationError: Error, Equatable, Sendable {
     case applicationIdentifierMismatch, insecureAPIURL, invalidAPIURL, invalidSDKCredentials
 }
 public enum PushInitializationStatus: String, Codable, Sendable { case uninitialized, ready, failed }
-public enum PushAssociationStatus: String, Codable, Sendable { case anonymous, pending, identified, unregistered }
+public enum PushAssociationStatus: String, Codable, Sendable { case anonymous, pending, identified }
 /// `unavailable` means push is off for this configuration (`pushEnabled` is false).
 public enum PushProviderStatus: String, Codable, Sendable { case unavailable, waitingForAPNs, fetching, ready, failed }
 public enum PushSyncStatus: String, Codable, Sendable { case idle, syncing, synced, failed }
@@ -181,7 +181,6 @@ public protocol PushClient: Sendable {
     func identify(_ identity: PushIdentity) async -> PushState
     func identify(tokenProvider: any IdentityTokenProvider) async -> PushState
     func logout() async -> PushState
-    func unregister() async -> PushState
     func setPreferences(_ categories: [String: Bool]) async -> PushState
     func trackEvent(_ name: String, properties: [String: String]) async throws
     func trackPage(_ pageName: String) async throws

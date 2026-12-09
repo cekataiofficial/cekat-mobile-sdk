@@ -168,9 +168,6 @@ internal class PushStorage(context: Context, private val clock: Clock,
     var permissionPrompted: Boolean
         get() = preferences.getBoolean("permission_prompted", false)
         set(value) { preferences.edit().putBoolean("permission_prompted", value).apply() }
-    var notificationsDisabled: Boolean
-        get() = preferences.getBoolean("notifications_disabled", false)
-        set(value) { check(preferences.edit().putBoolean("notifications_disabled", value).commit()) }
     /** The server may hold a different analytics consent than the local setting until a request confirms it. */
     var consentDirty: Boolean
         get() = preferences.getBoolean("analytics_consent_dirty", false)

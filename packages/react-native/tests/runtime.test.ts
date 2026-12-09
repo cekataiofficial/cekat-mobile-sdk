@@ -34,7 +34,6 @@ class TestNative implements NativePushModule {
     return initial;
   }
   async logout() { return initial; }
-  async unregister() { return initial; }
   async refresh() { return initial; }
   async getState() { return initial; }
   async setPreferences() { return initial; }
@@ -303,42 +302,6 @@ test('detach gates concurrent reconnect without dropping the new routing listene
   assert.equal(native.attached, true);
 });
 
-test('failed native unregister retains captured provider while enrollment remains', async () => {
-  const native = new TestNative();
-  const push = new PushRuntime(native);
-  await push.identifyVerified({ identityIdentifier: 'account-a', async identityToken() { return 'same-account-token'; }, async invalidateIdentityToken() {} });
-  native.unregister = async () => ({ ...initial, association: 'identified', error: { code: 'remote_failed', operation: 'unregister', httpStatus: 503, nativeCode: null } });
-  const state = await push.unregister();
-  assert.equal(state.association, 'identified');
-  const renewed = Promise.withResolvers<void>();
-  native.onReply = reply => { if (reply.requestId === 'after-failed-unregister') renewed.resolve(); };
-  native.emit('identityTokenRequested', { requestId: 'after-failed-unregister', generation: '3', identityIdentifier: 'account-a' });
-  await renewed.promise;
-  assert.deepEqual(native.replies.at(-1), { requestId: 'after-failed-unregister', token: 'same-account-token', error: false });
-});
-
-test('successful push unregister retains verified renewal provider until logout', async () => {
-  const native = new TestNative();
-  const push = new PushRuntime(native);
-  await push.identifyVerified({ identityIdentifier: 'account-a', async identityToken() { return 'same-account-token'; }, async invalidateIdentityToken() {} });
-  native.unregister = async () => ({ ...initial, association: 'unregistered' });
-  const state = await push.unregister();
-  assert.equal(state.association, 'unregistered');
-  const renewed = Promise.withResolvers<void>();
-  native.onReply = reply => { if (reply.requestId === 'after-unregister') renewed.resolve(); };
-  native.emit('identityTokenRequested', { requestId: 'after-unregister', generation: native.generation, identityIdentifier: 'account-a' });
-  await renewed.promise;
-  assert.deepEqual(native.replies.at(-1), { requestId: 'after-unregister', token: 'same-account-token', error: false });
-
-  await push.logout();
-  native.generation = '3';
-  const afterLogout = Promise.withResolvers<void>();
-  native.onReply = reply => { if (reply.requestId === 'after-logout') afterLogout.resolve(); };
-  native.emit('identityTokenRequested', { requestId: 'after-logout', generation: native.generation, identityIdentifier: 'account-a' });
-  await afterLogout.promise;
-  assert.deepEqual(native.replies.at(-1), { requestId: 'after-logout', token: null, error: true });
-});
-
 const open = (id: string) => ({ payload: { data: { id }, category: null, deepLink: null }, actionIdentifier: null });
 
 test('reentrant identity replacement stops delivering old queued opens', async () => {
@@ -588,17 +551,16 @@ test('queued superseded commands never enter native', async () => {
   const order: string[] = [];
   native.identify = async () => { order.push('identify'); started.resolve(); return held.promise; };
   native.logout = async () => { order.push('logout'); return initial; };
-  native.unregister = async () => { order.push('unregister'); return initial; };
   const first = push.identify({ displayName: 'A', email: 'a@example.test' });
   await started.promise;
   const second = push.logout();
-  const third = push.unregister();
+  const third = push.logout();
   const secondRejected = assert.rejects(second, /identity_operation_cancelled/);
   held.resolve(initial);
   await assert.rejects(first, /identity_operation_cancelled/);
   await secondRejected;
   await third;
-  assert.deepEqual(order, ['identify', 'unregister']);
+  assert.deepEqual(order, ['identify', 'logout']);
 });
 
 test('acknowledged attach generation retires an earlier delayed event', async () => {

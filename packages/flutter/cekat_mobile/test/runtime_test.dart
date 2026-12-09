@@ -117,47 +117,6 @@ void main() {
       expect((await tokenReply.future)['error'], false);
     } finally { await CekatPush.instance.detach(); messenger.setMockDecodedMessageHandler<Object?>(channel, null); }
   });
-  test('failed unregister retains provider for retained native enrollment', () async {
-    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    const channel = BasicMessageChannel<Object?>('dev.flutter.pigeon.cekat_mobile.CekatHostApi.invoke', StandardMessageCodec());
-    final reply = Completer<Map<Object?, Object?>>();
-    final state = <String, Object?>{'preferenceVersion': 0, 'initialization': 'ready', 'provider': 'ready', 'association': 'identified', 'sync': 'failed', 'authorization': 'authorized', 'displayCapability': 'enabled', 'channelStates': <String, Object?>{}, 'error': {'code': 'transport_failed', 'operation': 'unregister', 'httpStatus': 503, 'nativeCode': null}};
-    messenger.setMockDecodedMessageHandler<Object?>(channel, (message) async {
-      final args = message! as List;
-      if (args[0] == 'identifyVerified' || args[0] == 'unregister') return [state];
-      if (args[0] == 'resolveIdentityRequest') reply.complete(Map<Object?, Object?>.from(args[1] as Map));
-      return [<String, Object?>{}];
-    });
-    try {
-      await CekatPush.instance.identifyVerified(identityIdentifier: 'account', identityToken: () async => 'retained-host-token', invalidateIdentityToken: () async {});
-      final failed = await CekatPush.instance.unregister();
-      expect(failed.error!.httpStatus, 503);
-      CekatPush.instance.onEvent({'type': 'identityTokenRequested', 'data': {'requestId': 'retained', 'generation': 'retained-generation', 'identityIdentifier': 'account'}});
-      expect((await reply.future)['token'], 'retained-host-token');
-      expect((await reply.future)['error'], false);
-    } finally { await CekatPush.instance.detach(); messenger.setMockDecodedMessageHandler<Object?>(channel, null); }
-  });
-  test('successful unregister retains verified provider for analytics session renewal', () async {
-    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    const channel = BasicMessageChannel<Object?>('dev.flutter.pigeon.cekat_mobile.CekatHostApi.invoke', StandardMessageCodec());
-    final reply = Completer<Map<Object?, Object?>>();
-    final state = <String, Object?>{'preferenceVersion': 0, 'initialization': 'ready', 'provider': 'ready', 'association': 'identified', 'sync': 'synced', 'authorization': 'authorized', 'displayCapability': 'enabled', 'channelStates': <String, Object?>{}};
-    messenger.setMockDecodedMessageHandler<Object?>(channel, (message) async {
-      final args = message! as List;
-      if (args[0] == 'identifyVerified') return [state];
-      if (args[0] == 'unregister') return [<String, Object?>{...state, 'association': 'unregistered'}];
-      if (args[0] == 'resolveIdentityRequest') reply.complete(Map<Object?, Object?>.from(args[1] as Map));
-      return [<String, Object?>{}];
-    });
-    try {
-      await CekatPush.instance.identifyVerified(identityIdentifier: 'account', identityToken: () async => 'analytics-renewal-token', invalidateIdentityToken: () async {});
-      expect((await CekatPush.instance.unregister()).association, AssociationStatus.unregistered);
-      CekatPush.instance.onEvent({'type': 'identityTokenRequested', 'data': {'requestId': 'analytics-renewal', 'generation': 'current', 'identityIdentifier': 'account'}});
-      final result = await reply.future;
-      expect(result['token'], 'analytics-renewal-token');
-      expect(result['error'], false);
-    } finally { await CekatPush.instance.detach(); messenger.setMockDecodedMessageHandler<Object?>(channel, null); }
-  });
   test('identity and lifecycle transitions stop an active queued-open flush', () async {
     final push = CekatPush.instance;
     final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;

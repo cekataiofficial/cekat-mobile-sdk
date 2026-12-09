@@ -458,7 +458,7 @@ class CekatPushClientTest {
         assertEquals(1, http.calls.count { it.url.endsWith("/identity") })
         assertEquals(PushErrorCode.AUTHENTICATION, sdk.state().value.error?.code)
     }
-    @Test fun logoutUnregistersRotatesAndReRegistersAnonymousEvenWhenDeleteFails() = runTest {
+    @Test fun logoutRevokesRotatesAndReRegistersAnonymousEvenWhenDeleteFails() = runTest {
         val http = Http(); val sdk = client(http, UnconfinedTestDispatcher(testScheduler)); sdk.initialize(config); sdk.identify(alice)
         sdk.setPreferences(mapOf("orders" to true)); assertEquals(1L, storage().preferenceVersion)
         val previous = storage().installationId
@@ -467,7 +467,7 @@ class CekatPushClientTest {
         assertEquals(AssociationStatus.ANONYMOUS, result.association); assertEquals(PushErrorCode.LOGOUT, result.error?.code)
         assertFalse(previous == storage().installationId); assertNotNull(storage().installationSecret)
         assertEquals(0L, storage().preferenceVersion); assertEquals("anonymous", storage().fingerprint)
-        // One installation revoke (which also unregisters push), retried by the transport.
+        // One installation revoke (which also stops push), retried by the transport.
         val deletes = http.calls.filter { it.method == "DELETE" }
         assertEquals(3, deletes.size); assertTrue(deletes.all { it.url.endsWith("/installations/$previous?scope=installation") })
         assertEquals("POST", http.calls.last().method)
@@ -624,7 +624,7 @@ class CekatPushClientTest {
             override suspend fun invalidateIdentityToken() {}
         }
         sdk.identify(provider)
-        sdk.initializeLocally(config, resume = false); sdk.refresh()
+        sdk.initializeLocally(config); sdk.refresh()
         assertEquals(AssociationStatus.IDENTIFIED, sdk.state().value.association)
         assertEquals(localFingerprint("signed\u0000alice"), storage().fingerprint)
     }
@@ -784,37 +784,6 @@ class CekatPushClientTest {
         val requests = http.calls.filter { it.url.endsWith("/preferences") }
         assertEquals(requests[1].body, requests[2].body)
         assertEquals(3L, sdk.setPreferences(mapOf("orders" to true)).preferenceVersion)
-    }
-    @Test fun bootstrapAfterUnregisterRemainsDisabledAcrossRestartUntilExplicitResume() = runTest {
-        val http = Http(); val sdk = client(http, UnconfinedTestDispatcher(testScheduler)); sdk.initialize(config)
-        sdk.unregister(); val count = http.calls.size
-        val local = sdk.initializeLocally(config, resume = false)
-        assertEquals(InitializationStatus.READY, local.initialization)
-        assertEquals(AssociationStatus.UNREGISTERED, local.association)
-        assertNull(local.installationId)
-        sdk.refresh(); sdk.onNewToken("token")
-        assertEquals(count, http.calls.size); assertTrue(storage().notificationsDisabled)
-        sdk.close()
-        val restarted = client(http, UnconfinedTestDispatcher(testScheduler))
-        val restored = restarted.initializeLocally(config, resume = false)
-        assertEquals(AssociationStatus.UNREGISTERED, restored.association); assertNull(restored.installationId)
-        restarted.refresh(); restarted.onMessageReceived(message("disabled")); restarted.onNewToken("replacement-token"); restarted.refresh()
-        val bootstrapCalls = http.calls.drop(count)
-        assertEquals(listOf("GET"), bootstrapCalls.map { it.method })
-        assertTrue(bootstrapCalls.single().url.endsWith("/config"))
-        assertTrue(storage().notificationsDisabled)
-        assertFalse(storage().configuration()!!.analyticsEnabled)
-        assertFalse(storage().configuration()!!.attributionEnabled)
-        assertTrue(app.getSystemService(NotificationManager::class.java).activeNotifications.isEmpty())
-        assertEquals(AssociationStatus.IDENTIFIED, restarted.identify(alice).association)
-        assertFalse(storage().notificationsDisabled)
-    }
-    @Test fun unregisterStopsRefreshAndDefaultServiceUntilExplicitInitialize() = runTest {
-        val http = Http(); val sdk = client(http, UnconfinedTestDispatcher(testScheduler)); sdk.initialize(config)
-        assertEquals(AssociationStatus.UNREGISTERED, sdk.unregister().association)
-        val count = http.calls.size; sdk.refresh(); sdk.onNewToken("new-token")
-        assertEquals(count, http.calls.size); assertTrue(storage().notificationsDisabled)
-        sdk.initialize(config); assertEquals(AssociationStatus.ANONYMOUS, sdk.state().value.association)
     }
     @Test fun customDataDisplaysAndTapRetainsEverythingExceptProviderFields() = runTest {
         val http = Http(); val sdk = client(http, UnconfinedTestDispatcher(testScheduler)); sdk.initialize(config)

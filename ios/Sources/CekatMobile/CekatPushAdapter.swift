@@ -190,15 +190,6 @@ import FirebaseMessaging
         if connection.identityGeneration == identityGeneration { connection.transition() }
         return try map(state)
     }
-    public func unregister() async throws -> [String: Any] {
-        let client = try requireClient()
-        connection.transition(accountChange: false)
-        pendingResponses.removeAll()
-        pendingReceipts.removeAll()
-        operation = "unregister"
-        let state = await client.unregister()
-        return try map(state)
-    }
     public func refresh() async throws -> [String: Any] {
         operation = "refresh"
         return try map(await requireClient().refresh())

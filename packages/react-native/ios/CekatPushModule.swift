@@ -48,9 +48,6 @@ public final class CekatPushModule: Module {
     AsyncFunction("logout") { (promise: Promise) in
       MainActor.assumeIsolated { self.complete(promise) { try await CekatPushAdapter.shared.logout() } }
     }.runOnQueue(.main)
-    AsyncFunction("unregister") { (promise: Promise) in
-      MainActor.assumeIsolated { self.complete(promise) { try await CekatPushAdapter.shared.unregister() } }
-    }.runOnQueue(.main)
     AsyncFunction("refresh") { (promise: Promise) in
       MainActor.assumeIsolated { self.complete(promise) { try await CekatPushAdapter.shared.refresh() } }
     }.runOnQueue(.main)

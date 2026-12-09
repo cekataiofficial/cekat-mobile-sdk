@@ -51,7 +51,7 @@ export interface PushState {
   preferenceVersion: number;
   initialization: 'uninitialized' | 'ready' | 'failed' | 'closed';
   provider: 'unavailable' | 'waiting_for_apns' | 'fetching' | 'ready' | 'failed';
-  association: 'anonymous' | 'pending' | 'identified' | 'unregistered' | 'failed';
+  association: 'anonymous' | 'pending' | 'identified' | 'failed';
   sync: 'idle' | 'syncing' | 'synced' | 'failed';
   authorization: 'not_determined' | 'authorized' | 'denied' | 'provisional' | 'restricted';
   displayCapability: 'enabled' | 'app_disabled' | 'channel_disabled' | 'permission_denied' | 'unknown';

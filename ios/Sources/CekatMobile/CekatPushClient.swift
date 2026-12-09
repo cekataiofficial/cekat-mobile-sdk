@@ -253,7 +253,9 @@ public actor CekatPushClient: PushClient {
         let request = try Self.request(configuration, app: configuration.appKey, suffix: "config", method: "GET", sdk: true)
         let response = try await send(request, epoch: epoch, statuses: [200])
         let config: PushAppConfiguration = try Self.decode(response)
-        guard config.ios_bundle_id == configuration.applicationIdentifier, config.sdk_key_version > 0 else { throw PushFailure.invalidResponse }
+        guard config.sdk_key_version > 0 else { throw PushFailure.invalidResponse }
+        guard let registered = config.ios_bundle_id, !registered.isEmpty else { throw PushFailure.applicationIDNotRegistered }
+        guard registered == configuration.applicationIdentifier else { throw PushFailure.applicationIDMismatch }
         return config
     }
     /// While push is paused after an interrupted logout, analytics and consent still need the app ID. It loads in the background so
@@ -266,8 +268,14 @@ public actor CekatPushClient: PushClient {
     }
     private func finishAnalyticsAppID(_ configuration: PushClientConfiguration, epoch: UInt64) async {
         defer { appConfigurationTask = nil }
-        guard let config = try? await appConfiguration(configuration, epoch: epoch), appID == nil,
-              self.configuration == configuration else { return }
+        let config: PushAppConfiguration
+        do { config = try await appConfiguration(configuration, epoch: epoch) }
+        catch let failure as PushFailure where failure == .applicationIDNotRegistered || failure == .applicationIDMismatch {
+            // Anything else is retried quietly by the next refresh; this one needs a change in Cekat, so say so.
+            if generation == epoch, self.configuration == configuration { update(error: .some(failure)) }
+            return
+        } catch { return }
+        guard appID == nil, self.configuration == configuration else { return }
         appID = config.app_id
         update()
         scheduleAnalytics()

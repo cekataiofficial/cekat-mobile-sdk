@@ -158,6 +158,33 @@ class CekatPushClientTest {
         assertFalse(persisted.contains("a".repeat(64))); assertFalse(persisted.contains("session-")); assertFalse(persisted.contains("fcm-token"))
         assertEquals(storage().installationId, state.installationId)
     }
+    @Test fun packageNameMissingOrDifferentInCekatIsReportedAndRecoversOnceFixed() = runTest {
+        for ((registered, code) in listOf<Pair<Any?, PushErrorCode>>(
+            null to PushErrorCode.APPLICATION_ID_NOT_REGISTERED,
+            JSONObject.NULL to PushErrorCode.APPLICATION_ID_NOT_REGISTERED,
+            "" to PushErrorCode.APPLICATION_ID_NOT_REGISTERED,
+            "com.acme.other" to PushErrorCode.APPLICATION_ID_MISMATCH)) {
+            app.getSharedPreferences("dev.cekat.mobile.push", 0).edit().clear().commit()
+            val http = Http()
+            var fixed = false
+            http.responder = { call ->
+                if (!call.url.endsWith("/config") || fixed) null
+                else response(200, JSONObject().put("app_id", appId).put("sdk_key_version", 1).apply { registered?.let { put("android_application_id", it) } })
+            }
+            val sdk = client(http, UnconfinedTestDispatcher(testScheduler))
+            val failed = sdk.initialize(config)
+            assertEquals(PushError(code, "config"), failed.error)
+            assertEquals(AssociationStatus.FAILED, failed.association)
+            assertEquals(listOf("GET"), http.calls.map { it.method })
+
+            // Fixing the package name in Cekat needs no app update: the next sync loads the config again.
+            fixed = true
+            val synced = sdk.refresh()
+            assertEquals(null, synced.error)
+            assertEquals(SyncStatus.SYNCED, synced.sync)
+            sdk.close()
+        }
+    }
     @Test @Config(sdk = [24, 33]) fun registrationFallsBackToPackageVersionCode() = runTest {
         val packageManager = shadowOf(app.packageManager)
         val info = app.packageManager.getPackageInfo(app.packageName, 0)

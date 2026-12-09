@@ -130,6 +130,8 @@ struct CekatAdapterConfiguration: Equatable, Sendable {
         case .invalidMetadata: code = "invalid_metadata"
         case .invalidPreferences: code = "invalid_preferences"
         case .cancelled: code = "cancelled"
+        case .applicationIDNotRegistered: code = "application_id_not_registered"
+        case .applicationIDMismatch: code = "application_id_mismatch"
         case .http(let httpStatus, let serverCode):
             code = "http_error"
             status = httpStatus

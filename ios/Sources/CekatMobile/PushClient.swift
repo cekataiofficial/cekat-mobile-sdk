@@ -129,6 +129,10 @@ public enum PushDisplayCapability: String, Codable, Sendable {
 public enum PushFailure: Error, Equatable, Sendable {
     case notInitialized, configurationChanged, storage, providerNotConfigured, waitingForAPNs
     case provider, permission, network, invalidResponse, invalidMetadata, invalidPreferences, cancelled
+    /// The app in Cekat has no iOS bundle ID (`applicationIDNotRegistered`), or a different one than
+    /// `applicationIdentifier` (`applicationIDMismatch`). Either way the SDK does nothing, event tracking included, until
+    /// the bundle ID is fixed in Cekat; the next `initialize`, usually the next launch, then succeeds without an app update.
+    case applicationIDNotRegistered, applicationIDMismatch
     case http(statusCode: Int, code: String?)
 }
 

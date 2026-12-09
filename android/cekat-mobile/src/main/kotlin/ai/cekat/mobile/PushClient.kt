@@ -111,7 +111,13 @@ enum class InitializationStatus { NOT_INITIALIZED, READY, FAILED, CLOSED }
 enum class ProviderStatus { UNAVAILABLE, FETCHING, READY, FAILED }
 enum class AssociationStatus { ANONYMOUS, REGISTERING, IDENTIFIED, FAILED }
 enum class SyncStatus { IDLE, SYNCING, SYNCED, FAILED }
-enum class PushErrorCode { CONFIGURATION, PROVIDER, AUTHENTICATION, NETWORK, SERVER, CONFLICT, INVALID_RESPONSE, INVALID_PAYLOAD, DISPLAY, PERMISSION, LOGOUT }
+/**
+ * [APPLICATION_ID_NOT_REGISTERED]: the app in Cekat has no Android package name. [APPLICATION_ID_MISMATCH]: it has a
+ * different one than [PushClientConfiguration.applicationId]. Either way the SDK does nothing, event tracking included,
+ * until the package name is fixed in Cekat; the next sync then succeeds without an app update.
+ */
+enum class PushErrorCode { CONFIGURATION, PROVIDER, AUTHENTICATION, NETWORK, SERVER, CONFLICT, INVALID_RESPONSE, INVALID_PAYLOAD, DISPLAY, PERMISSION, LOGOUT,
+    APPLICATION_ID_NOT_REGISTERED, APPLICATION_ID_MISMATCH }
 data class PushError(val code: PushErrorCode, val operation: String, val httpStatus: Int? = null)
 enum class ChannelState { ENABLED, DISABLED, UNKNOWN }
 enum class NotificationAuthorization { NOT_DETERMINED, AUTHORIZED, DENIED }

@@ -18,7 +18,7 @@ From your Cekat dashboard, get:
 - **Base URL**: the Cekat API address you were given
 - **App key** and **SDK key**
 
-Create the app in Cekat with your Android **package name** and/or iOS **bundle ID**. The SDK checks that they match the running app.
+Set your Android **package name** and/or iOS **bundle ID** on the app in Cekat. You can do this without any push setup, for event tracking only. The SDK checks that they match the running app, and does nothing until they do, event tracking included.
 
 For push notifications, also upload your Firebase service account (Android, and iOS when using FCM) or your APNs key (iOS) to the Cekat dashboard.
 
@@ -387,6 +387,19 @@ With push on, don't use `expo-notifications` or `@react-native-firebase/messagin
 | Let users turn off all notifications | `setPreferences({"*": false})`: include the other categories too, so they apply again when `"*"` is turned back on |
 | Stop tracking | `setAnalyticsEnabled(false)` / `setAttributionEnabled(false)` |
 | Check status and errors | `state()` (native) / `getState()` (Flutter, React Native) |
+
+## Troubleshooting
+
+If nothing is recorded, check the error in `state()` / `getState()`:
+
+| Error code | Meaning | Fix |
+| --- | --- | --- |
+| `application_id_not_registered` | The app in Cekat has no package name (Android) or bundle ID (iOS) | Add it on the app's Setup tab in the Cekat dashboard |
+| `application_id_mismatch` | The app in Cekat has a different package name or bundle ID than the running app | Correct it in the dashboard, or check you used the right app key |
+
+Neither needs a new app release. Android retries at its next sync, and iOS at its next `initialize`, usually the next launch.
+
+On iOS the Swift values are `PushFailure.applicationIDNotRegistered` and `.applicationIDMismatch`; on Android they are `PushErrorCode.APPLICATION_ID_NOT_REGISTERED` and `APPLICATION_ID_MISMATCH`.
 
 ## Turning on push later
 

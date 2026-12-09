@@ -140,6 +140,8 @@ private actor TestPushTransport: PushHTTPTransport {
     private var failures: [String: [Int]] = [:]
     private var delivery: String?
     private var nullDelivery = false
+    /// nil: the app in Cekat has no bundle ID, so the key is left out.
+    private var bundleID: String? = "dev.test"
     private var failureCodes: [String: String] = [:]
     private var blockSuffix: String?
     private var pending: (request: URLRequest, continuation: CheckedContinuation<PushHTTPResponse, any Error>)?
@@ -171,7 +173,8 @@ private actor TestPushTransport: PushHTTPTransport {
             }
         }
         if request.httpMethod == "GET" {
-            var data: [String: Any] = ["app_id": appID.uuidString, "ios_bundle_id": "dev.test", "sdk_key_version": 1]
+            var data: [String: Any] = ["app_id": appID.uuidString, "sdk_key_version": 1]
+            if let bundleID { data["ios_bundle_id"] = bundleID }
             if nullDelivery { data["ios_delivery"] = NSNull() }
             else if let delivery { data["ios_delivery"] = delivery }
             return Self.json(200, data)
@@ -210,6 +213,7 @@ private actor TestPushTransport: PushHTTPTransport {
     func registeredToken(for installation: UUID) -> String? { registeredTokens[installation.uuidString.lowercased()] }
     func setDelivery(_ value: String?) { delivery = value; nullDelivery = false }
     func setNullDelivery() { delivery = nil; nullDelivery = true }
+    func setBundleID(_ value: String?) { bundleID = value }
     func fail(_ suffix: String, statuses: [Int], code: String = "invalid_request") { failures[suffix] = statuses; failureCodes[suffix] = code }
     func block(_ suffix: String) { blockSuffix = suffix }
     func waitForRequest() async {
@@ -762,6 +766,28 @@ struct CekatPushClientTests {
         #expect(await f.client.state().error == .invalidResponse)
         #expect(await f.platform.providers().isEmpty)
         #expect(await f.transport.recorded().allSatisfy { $0.httpMethod == "GET" })
+    }
+
+    @Test(arguments: [(String?.none, PushFailure.applicationIDNotRegistered), ("", .applicationIDNotRegistered), ("dev.other", .applicationIDMismatch)])
+    func bundleIDMissingOrDifferentInCekatIsReportedAndRecoversOnceFixed(_ registered: String?, _ expected: PushFailure) async throws {
+        let f = RuntimeFixture()
+        await f.transport.setBundleID(registered)
+        do { try await f.initialize(); Issue.record("Expected the bundle ID check to fail") }
+        catch { #expect(error as? PushFailure == expected) }
+        #expect(await f.client.state().initialization == .failed)
+        #expect(await f.client.state().error == expected)
+        #expect(await f.platform.providers().isEmpty)
+        #expect(await f.transport.recorded().allSatisfy { $0.httpMethod == "GET" })
+        let wireCode = await MainActor.run { CekatAdapterWire.failure(expected, operation: "initialize")["code"] as? String }
+        #expect(wireCode == (expected == .applicationIDMismatch ? "application_id_mismatch" : "application_id_not_registered"))
+
+        // Fixing the bundle ID in Cekat needs no app update: the next initialize loads the config again.
+        await f.transport.setBundleID("dev.test")
+        try await f.initialize()
+        #expect(await f.client.state().initialization == .ready)
+        // The fixture's device has no APNs token yet, so the state now waits for one instead.
+        #expect(await f.client.state().error == .waitingForAPNs)
+        #expect(await f.client.state().appID == appID)
     }
 
     @Test func nullDeliveryFailsClosed() async throws {

@@ -319,7 +319,9 @@ class CekatPushClient internal constructor(
         val data = successData(response, "config")
         val id = validUuid(data.getString("app_id"))
         require(data.getInt("sdk_key_version") > 0)
-        require(data.optString("android_application_id") == config.applicationId) { "server application ID mismatch" }
+        val registered = if (data.isNull("android_application_id")) "" else data.getString("android_application_id")
+        if (registered != config.applicationId) throw PushFailure(PushError(
+            if (registered.isEmpty()) PushErrorCode.APPLICATION_ID_NOT_REGISTERED else PushErrorCode.APPLICATION_ID_MISMATCH, "config"))
         synchronized(lock) { ensureCurrent(current); appId = id; mutableState.value = mutableState.value.copy(appId = id) }
     }
     private suspend fun pushBody(current: Session, config: PushClientConfiguration): JSONObject {

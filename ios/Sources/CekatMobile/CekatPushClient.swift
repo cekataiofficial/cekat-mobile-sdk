@@ -212,7 +212,8 @@ public actor CekatPushClient: PushClient {
             }
             if !registrationEnabled {
                 // Push is off, so readiness needs no network. Analytics fetches the app ID on its own.
-                update(initialization: .ready, association: .unregistered, synchronization: .idle, error: .some(nil))
+                update(initialization: .ready, association: .unregistered,
+                       provider: configuration.pushEnabled ? nil : .unavailable, synchronization: .idle, error: .some(nil))
                 loadAnalyticsAppID()
                 return current
             }
@@ -222,7 +223,7 @@ public actor CekatPushClient: PushClient {
             if !configuration.pushEnabled {
                 // Tracking only: the server's iOS delivery is ignored, so neither APNs nor Firebase is needed.
                 providerReady = true
-                update(initialization: .ready, error: .some(nil))
+                update(initialization: .ready, provider: .unavailable, error: .some(nil))
                 return await refresh()
             }
             try await platform.validateProvider(config.ios_delivery)
@@ -495,7 +496,8 @@ public actor CekatPushClient: PushClient {
                 _ = try await ensureSession(nil, epoch: epoch)
                 try check(epoch)
                 guard syncRevision == revision else { return }
-                update(association: identity == nil ? .anonymous : .identified, synchronization: .synced, error: .some(nil))
+                update(association: identity == nil ? .anonymous : .identified, provider: .unavailable,
+                       synchronization: .synced, error: .some(nil))
                 if analyticsEnabled || attributionEnabled || consentDirty { scheduleAnalytics() }
                 return
             }

@@ -435,7 +435,12 @@ class CekatActivityTest {
         assertFalse(http.calls.any { it.body?.has("push") == true || it.body?.has("token") == true })
         val manager = app.getSystemService(android.app.NotificationManager::class.java)
         assertTrue(manager.notificationChannels.isEmpty())
+        // Another FCM service in the app receives messages instead of Cekat's.
+        assertEquals(android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED, messagingServiceState())
     }
+
+    private fun messagingServiceState() = app.packageManager.getComponentEnabledSetting(
+        android.content.ComponentName(app, CekatFirebaseMessagingService::class.java))
 
     @Test fun enablingPushLaterEnrollsTheSameTrackingInstallation() = runTest {
         val http = Http()
@@ -444,12 +449,14 @@ class CekatActivityTest {
         val first = make(http, UnconfinedTestDispatcher(testScheduler))
         first.initialize(trackingOnly); first.trackEvent("checkout_started"); advanceUntilIdle()
         val installation = first.state().value.installationId!!
+        assertEquals(android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED, messagingServiceState())
         first.close(); clients.remove(first)
         // The next app version turns push on; the installation, its secret and its history carry over.
         val upgraded = make(http, UnconfinedTestDispatcher(testScheduler))
         val state = upgraded.initialize(config.copy(attributionEnabled = false)); advanceUntilIdle()
         assertEquals(installation, state.installationId)
         assertEquals(ProviderStatus.READY, state.provider)
+        assertEquals(android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DEFAULT, messagingServiceState())
         val promotion = http.calls.last { it.method == "PUT" && it.url.endsWith("/installations/$installation") }
         assertEquals("token", promotion.body!!.getString("token"))
         assertTrue(http.calls.none { it.method == "DELETE" })

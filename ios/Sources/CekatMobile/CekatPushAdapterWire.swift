@@ -93,6 +93,7 @@ struct CekatAdapterConfiguration: Equatable, Sendable {
         }
         let provider: String
         switch state.provider {
+        case .unavailable: provider = "unavailable"
         case .waitingForAPNs: provider = "waiting_for_apns"
         case .fetching: provider = "fetching"
         case .ready: provider = "ready"

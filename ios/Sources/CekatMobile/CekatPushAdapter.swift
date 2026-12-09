@@ -34,7 +34,18 @@ import FirebaseMessaging
     private var forwardingProxy: CekatNotificationForwarder?
     private var foregroundObserver: NSObjectProtocol?
     private var sceneObserver: NSObjectProtocol?
+    private static let pushEnabledKey = "ai.cekat.mobile.adapter.pushEnabled"
     private init() {}
+
+    /// Whether push is on. Before the first `initialize` of this launch, the bundled configuration
+    /// or the previous launch's value decides, so a tracking-only app's notifications are never claimed.
+    var pushEnabled: Bool {
+        if let configuration { return configuration.native.pushEnabled }
+        if let bundled = Bundle.main.object(forInfoDictionaryKey: "CekatPushConfiguration") as? [String: Any],
+           let enabled = bundled["pushEnabled"] as? NSNumber { return enabled.boolValue }
+        if let stored = UserDefaults.standard.object(forKey: Self.pushEnabledKey) as? NSNumber { return stored.boolValue }
+        return true
+    }
 
     @discardableResult public func attach(ownerId: String, listener: @escaping ([String: Any]) -> Void) throws -> String {
         let generation = try connection.attach(ownerID: ownerId, listener: listener,
@@ -62,7 +73,8 @@ import FirebaseMessaging
             }
         }
         if let existing = self.configuration, existing != parsed { throw CekatPushAdapterError(code: "configuration_changed") }
-        if parsed.native.pushEnabled { try installLifecycleForwarding() }
+        UserDefaults.standard.set(parsed.native.pushEnabled, forKey: Self.pushEnabledKey)
+        if parsed.native.pushEnabled { try installLifecycleForwarding() } else { removeLifecycleForwarding() }
         if client == nil {
             self.configuration = parsed
             let keys = parsed.metadataKeys
@@ -259,9 +271,8 @@ import FirebaseMessaging
     /// Install once after existing delegates. Delegate replacement afterward is rejected,
     /// avoiding cycles when a host wraps this proxy in another delegate chain.
     public func installLifecycleForwarding() throws {
-        // A tracking-only build leaves the host's notification delegates untouched.
-        if let bundled = Bundle.main.object(forInfoDictionaryKey: "CekatPushConfiguration") as? [String: Any],
-           (bundled["pushEnabled"] as? NSNumber)?.boolValue == false { return }
+        // A tracking-only app leaves the host's notification delegates untouched.
+        guard pushEnabled else { return }
         let center = UNUserNotificationCenter.current()
         if let proxy = forwardingProxy {
             guard center.delegate === proxy else {
@@ -283,6 +294,20 @@ import FirebaseMessaging
                 Task { @MainActor in self?.didBecomeActive() }
             }
         }
+    }
+
+    /// Hands the notification delegate back when push turns out to be off. A delegate that
+    /// wrapped the proxy keeps it, and the proxy then only passes callbacks through.
+    private func removeLifecycleForwarding() {
+        guard let proxy = forwardingProxy, !proxy.messagingInstalled else { return }
+        let center = UNUserNotificationCenter.current()
+        guard center.delegate === proxy else { return }
+        center.delegate = proxy.notificationOwner
+        forwardingProxy = nil
+        if let foregroundObserver { NotificationCenter.default.removeObserver(foregroundObserver) }
+        if let sceneObserver { NotificationCenter.default.removeObserver(sceneObserver) }
+        foregroundObserver = nil
+        sceneObserver = nil
     }
 
     /// Called only after the backend selects FCM, never for an APNs installation.
@@ -321,7 +346,14 @@ import FirebaseMessaging
         (try? CekatPushClient.parseRemoteNotification(userInfo)) != nil
     }
 
+    /// Whether a background notification belongs to Cekat. Always false while push is off,
+    /// so other plugins (for example `firebase_messaging`) still receive it.
+    public func claimsRemoteNotification(_ userInfo: [AnyHashable: Any]) -> Bool {
+        pushEnabled && Self.matchesRemoteNotification(userInfo)
+    }
+
     public func didReceiveRemoteNotification(_ userInfo: [AnyHashable: Any], completion: @escaping (UIBackgroundFetchResult) -> Void) {
+        guard pushEnabled else { completion(.noData); return }
         if let payload = try? CekatPushClient.parseRemoteNotification(userInfo) {
             if pendingReceipts.count == 256 { pendingReceipts = pendingReceipts.dropFirst() }
             pendingReceipts.append((connection.generation, latestState.installationID, payload))
@@ -330,6 +362,8 @@ import FirebaseMessaging
         completion(.noData)
     }
     public func willPresent(_ notification: UNNotification, completion: @escaping (UNNotificationPresentationOptions) -> Void) {
+        // With push off, the host's own delegate alone decides how a notification is shown.
+        guard pushEnabled else { completion([]); return }
         let generation = connection.generation
         Task { [weak self] in
             guard let self, let client = self.client else { completion([]); return }
@@ -339,6 +373,7 @@ import FirebaseMessaging
         }
     }
     public func didReceive(_ response: UNNotificationResponse, completion: @escaping () -> Void) {
+        guard pushEnabled else { completion(); return }
         let generation = connection.generation
         if callbackReady {
             enqueueResponse(response, generation: generation)

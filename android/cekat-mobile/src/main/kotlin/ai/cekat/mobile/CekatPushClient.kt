@@ -166,6 +166,7 @@ class CekatPushClient internal constructor(
                 if (previous != null && previous.sdkKey != config.sdkKey) {
                     invalidateSession(); pending.clear(); activityPending.clear(); appId = null
                 }
+                notifications.setMessagingServiceEnabled(config.pushEnabled)
                 if (config.pushEnabled) notifications.createChannels(config)
                 val effective = if (previous != null && previous.baseUrl == config.baseUrl && previous.appKey == config.appKey && previous.sdkKey == config.sdkKey)
                     config.copy(analyticsEnabled = config.analyticsEnabled && previous.analyticsEnabled,

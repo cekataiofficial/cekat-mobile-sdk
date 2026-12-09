@@ -3,6 +3,8 @@
 ## Unreleased
 
 - Add `pushEnabled` (default `true`) to initialization configuration on every platform. Set it to `false` to use the SDK for event tracking only: Android needs no Firebase setup, notification icon or launch Activity, and creates no notification channels; iOS needs no APNs or Firebase setup and ignores the backend's `ios_delivery`. Turning it on in a later app version enrolls the same installation for push, keeping its tracking history.
+- With push off, Android disables the SDK's Firebase messaging service at `initialize`, so another FCM service in the app receives messages, and the Flutter and React Native iOS adapters hand the notification delegate back, never claim background notifications, and add no foreground presentation options.
+- **Breaking (Swift):** `PushProviderStatus` gains `unavailable`, reported while push is off, matching Android's `UNAVAILABLE` and the `unavailable` adapter state. Exhaustive `switch` statements over it need a new case.
 - Replace the root README with a short setup guide for each platform, in tracking-only and push modes. The previous overview is now [docs/reference.md](docs/reference.md).
 - **Breaking:** Kotlin packages, Android namespaces and the Maven group move from `dev.cekat` to `ai.cekat` (for example `ai.cekat.mobile.CekatPushClient`). Stored installations are kept: the preferences file, keystore alias and backup rule path keep their original names.
 - Publish the Android SDK to Maven Central as `ai.cekat:cekat-mobile`, and the iOS SDK through Swift Package Manager from this repository's release tags.

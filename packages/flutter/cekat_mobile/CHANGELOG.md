@@ -1,6 +1,6 @@
 ## Unreleased
 
-- Add `pushEnabled` to `CekatPushConfiguration` (default `true`). Set it to `false` for event tracking only; `android` notification settings, Firebase and APNs setup are then not needed.
+- Add `pushEnabled` to `CekatPushConfiguration` (default `true`). Set it to `false` for event tracking only; `android` notification settings, Firebase and APNs setup are then not needed, `provider` reports `unavailable` on both platforms, and `firebase_messaging` can be used alongside.
 - **Breaking:** The Android plugin package moves from `dev.cekat.flutter` to `ai.cekat.flutter`.
 - Publish to pub.dev. The plugin no longer needs an SDK checkout or Podfile change: Android resolves `ai.cekat:cekat-mobile` from Maven Central, and iOS builds the bundled core sources under both Swift Package Manager and CocoaPods.
 - Add typed custom events, page views, analytics and attribution controls, and one-time shared Navigator tracking with native fallback suppression.

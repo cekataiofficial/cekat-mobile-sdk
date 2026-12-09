@@ -172,6 +172,8 @@ private struct AdapterRecordedEvent: Sendable {
         let mapped = try CekatAdapterWire.state(state, operation: "refresh", observedAt: nil)
         #expect(mapped["provider"] as? String == "waiting_for_apns")
         #expect(mapped["sync"] as? String == "failed")
+        let trackingOnly = try CekatAdapterWire.state(PushState(provider: .unavailable), operation: "refresh", observedAt: nil)
+        #expect(trackingOnly["provider"] as? String == "unavailable")
         let error = try #require(mapped["error"] as? [String: Any])
         #expect(error["httpStatus"] as? Int == 401)
         #expect(error["nativeCode"] as? String == "installation_secret_invalid")

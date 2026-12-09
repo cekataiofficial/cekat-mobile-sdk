@@ -96,11 +96,7 @@ cekat.logout()                                                                //
 
 Screens (Activities) are recorded automatically.
 
-If your app already has its own Firebase messaging service, remove Cekat's so the two don't compete. Add this inside `<application>` in `AndroidManifest.xml` (with `xmlns:tools="http://schemas.android.com/tools"` on `<manifest>`):
-
-```xml
-<service android:name="ai.cekat.mobile.CekatFirebaseMessagingService" tools:node="remove" />
-```
+If your app has its own Firebase messaging, it keeps working: with push off, Cekat switches off its own messaging service.
 
 ### With push notifications
 
@@ -266,7 +262,7 @@ await cekat.identify(const CekatIdentity(displayName: 'Jane', email: 'jane@examp
 await cekat.logout();                                                                  // at logout
 ```
 
-To record Flutter routes automatically, see [navigation tracking](packages/flutter/cekat_mobile/README.md#activity-attribution-and-navigation).
+To record Flutter routes automatically, see [navigation tracking](packages/flutter/cekat_mobile/README.md#activity-attribution-and-navigation). Tracking-only apps can use other notification plugins, such as `firebase_messaging`, alongside Cekat.
 
 ### With push notifications
 
@@ -285,7 +281,7 @@ To record Flutter routes automatically, see [navigation tracking](packages/flutt
    cekat.notificationOpens.listen((open) { /* navigate using open.payload.deepLink */ });
    ```
 
-Don't use `firebase_messaging` in the same app. More: [Flutter guide](packages/flutter/cekat_mobile/README.md).
+With push on, don't use `firebase_messaging` in the same app. More: [Flutter guide](packages/flutter/cekat_mobile/README.md).
 
 ---
 

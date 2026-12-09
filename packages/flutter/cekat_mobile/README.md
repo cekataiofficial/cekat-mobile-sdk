@@ -4,11 +4,11 @@ Flutter plugin for the Cekat native push SDK. Dart calls use generated private P
 
 ## Installation
 
-Add it with `flutter pub add cekat_mobile`. Requires Dart >=3.12, Flutter >=3.44, Android API24+ / Java17, and iOS15+. Do not install this adapter alongside another Cekat runtime consumer or a competing messaging owner (including firebase_messaging). Android uses the core's messaging service, never an additional service. iOS installs the core's retained forwarding delegate. Enable Push Notifications and remote-notification background mode in the iOS host.
+Add it with `flutter pub add cekat_mobile`. Requires Dart >=3.12, Flutter >=3.44, Android API24+ / Java17, and iOS15+. Do not install this adapter alongside another Cekat runtime consumer, or, with push on, a competing messaging owner (including firebase_messaging). Android uses the core's messaging service, never an additional service. iOS installs the core's retained forwarding delegate. Enable Push Notifications and remote-notification background mode in the iOS host.
 
 The iOS background delegate recognizes the supported flat payload shape, not a unique sender marker. An unrelated notification with the same shape can also be claimed; hosts that need shared background notification routing must arrange a single native owner and forward selectively.
 
-**Event tracking only:** pass `pushEnabled: false` in `CekatPushConfiguration`. The Firebase, notification icon, push capability and APNs/FCM steps below are then not needed. Turning push on in a later app version enrolls the same installation.
+**Event tracking only:** pass `pushEnabled: false` in `CekatPushConfiguration`. The Firebase, notification icon, push capability and APNs/FCM steps below are then not needed, and other messaging plugins such as `firebase_messaging` can be used alongside: on Android the core disables its messaging service, and on iOS the plugin hands the notification delegate back, never claims background notifications and adds no presentation options. Until the first `initialize` on a fresh install, iOS still forwards through the plugin's delegate, passing every callback on to the app's delegate. Turning push on in a later app version enrolls the same installation.
 
 On Android the plugin resolves the native core, `ai.cekat:cekat-mobile`, from Maven Central at the plugin's own version; the app needs only the `mavenCentral()` repository, which Flutter projects include. To build against an SDK checkout instead, include its module as `:cekat-mobile-core` in the host's `settings.gradle(.kts)`, as the example does; the plugin uses that project whenever it exists:
 

@@ -42,7 +42,7 @@ public final class CekatMobilePlugin: NSObject, FlutterPlugin, CekatHostApi {
                     result = [:]
                 case "detach": adapter.detach(ownerId: owner); result = [:]
                 case "initialize":
-                    try adapter.installLifecycleForwarding()
+                    // The adapter installs lifecycle forwarding itself, and only when push is on.
                     result = try await adapter.initialize(args)
                 case "getState": result = try await adapter.getState()
                 case "identify": result = try await adapter.identify(args)
@@ -82,7 +82,7 @@ public final class CekatMobilePlugin: NSObject, FlutterPlugin, CekatHostApi {
     public func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any], fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) -> Bool {
         // The shared payload shape is a compatibility heuristic, not proof of origin.
         // Flutter stops delegate fanout when a plugin returns true.
-        guard CekatPushAdapter.matchesRemoteNotification(userInfo) else { return false }
+        guard adapter.claimsRemoteNotification(userInfo) else { return false }
         adapter.didReceiveRemoteNotification(userInfo, completion: completionHandler)
         return true
     }

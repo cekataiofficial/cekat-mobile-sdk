@@ -115,7 +115,8 @@ public enum PushConfigurationError: Error, Equatable, Sendable {
 }
 public enum PushInitializationStatus: String, Codable, Sendable { case uninitialized, ready, failed }
 public enum PushAssociationStatus: String, Codable, Sendable { case anonymous, pending, identified, unregistered }
-public enum PushProviderStatus: String, Codable, Sendable { case waitingForAPNs, fetching, ready, failed }
+/// `unavailable` means push is off for this configuration (`pushEnabled` is false).
+public enum PushProviderStatus: String, Codable, Sendable { case unavailable, waitingForAPNs, fetching, ready, failed }
 public enum PushSyncStatus: String, Codable, Sendable { case idle, syncing, synced, failed }
 public enum PushAuthorizationStatus: String, Codable, Sendable {
     case notDetermined = "not_determined", authorized, denied, provisional, restricted

@@ -7,7 +7,7 @@ bundled_core = File.directory?(File.join(__dir__, core_dir))
 
 Pod::Spec.new do |s|
   s.name = 'cekat_mobile'
-  s.version = '0.1.0'
+  s.version = '0.2.0-beta.1'
   s.summary = 'Flutter adapter for the Cekat native push SDK.'
   s.description = 'Typed Flutter bridge over the CekatMobile iOS SDK.'
   s.homepage = 'https://github.com/cekataiofficial/cekat-mobile-sdk'
@@ -27,6 +27,6 @@ Pod::Spec.new do |s|
     s.dependency 'FirebaseMessaging', '>= 11.15.0', '< 13.0'
   else
     s.source_files = 'cekat_mobile/Sources/cekat_mobile/**/*.swift'
-    s.dependency 'CekatMobile', '0.1.0'
+    s.dependency 'CekatMobile', '0.2.0-beta.1'
   end
 end

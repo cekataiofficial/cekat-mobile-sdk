@@ -1,6 +1,6 @@
 {
   "name": "@cekatai/react-native-push",
-  "version": "0.1.0",
+  "version": "0.2.0-beta.1",
   "description": "Cekat native push adapter for Expo SDK 57-58 and React Native 0.86-0.88",
   "main": "build/index.js",
   "types": "build/index.d.ts",

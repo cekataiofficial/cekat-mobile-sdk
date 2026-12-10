@@ -1,5 +1,5 @@
 group = 'ai.cekat.flutter'
-version = '0.1.0'
+version = '0.2.0-beta.1'
 
 apply plugin: 'com.android.library'
 def agpMajor = com.android.Version.ANDROID_GRADLE_PLUGIN_VERSION.tokenize('.')[0].toInteger()

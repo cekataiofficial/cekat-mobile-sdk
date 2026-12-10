@@ -2,7 +2,7 @@
 
 ## Host setup
 
-1. Add `implementation("ai.cekat:cekat-mobile:0.1.0")` from Maven Central (the `mavenCentral()` repository). Configure Firebase Messaging and `google-services.json` in the host app for the business's Firebase project; no sender credentials belong in this module.
+1. Add `implementation("ai.cekat:cekat-mobile:0.2.0-beta.1")` from Maven Central (the `mavenCentral()` repository). Configure Firebase Messaging and `google-services.json` in the host app for the business's Firebase project; no sender credentials belong in this module.
 2. Enable AndroidX, JVM 17 and core-library desugaring in the consuming app when supporting API 24/25 (`com.android.tools:desugar_jdk_libs:2.1.5`). The module exports coroutines and Firebase Messaging.
 3. Construct one `CekatPushClient(applicationContext)` per process. Supply the Pushapp `baseUrl`, business `appKey`, shipped `sdkKey`, runtime package ID, small icon and explicit launch Activity. Configure the channel IDs used by the business's templates, plus a default channel. Category and channel ID are independent: foreground display uses the provider channel when configured, then a matching category channel, otherwise the default.
 4. Call `initialize(configuration)` after Firebase setup. It validates local configuration/resources, creates channels, reads `/v1/sdk/apps/{app_key}/config` with `X-Cekat-SDK-Key`, verifies the configured Android application ID, and enrolls one installation shared by analytics and push. Analytics enrollment does not depend on obtaining an FCM token; push is attached when a token is available. Initialization never prompts for notification permission. Origins and URLs ending in `/v1` are accepted; HTTP is restricted to explicit loopback debug builds.

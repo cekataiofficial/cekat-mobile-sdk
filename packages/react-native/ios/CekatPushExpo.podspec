@@ -14,7 +14,7 @@ Pod::Spec.new do |s|
   s.source = { :git => 'https://github.com/cekataiofficial/cekat-mobile-sdk.git', :tag => s.version.to_s }
   s.static_framework = true
   s.dependency 'ExpoModulesCore'
-  s.dependency 'CekatMobile', '0.1.0'
+  s.dependency 'CekatMobile', '0.2.0-beta.1'
   s.source_files = '**/*.{h,m,mm,swift}'
   s.pod_target_xcconfig = { 'DEFINES_MODULE' => 'YES' }
 end

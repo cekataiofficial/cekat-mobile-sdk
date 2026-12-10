@@ -56,7 +56,7 @@ android {
     compileOptions { isCoreLibraryDesugaringEnabled = true } // needed when minSdk is below 26
 }
 dependencies {
-    implementation("ai.cekat:cekat-mobile:0.1.0")
+    implementation("ai.cekat:cekat-mobile:0.2.0-beta.1")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 }
 ```
@@ -137,7 +137,7 @@ The SDK receives and shows notifications for you. More: [Android guide](android/
 Requires iOS 15 or newer. In Xcode, choose **File › Add Package Dependencies…**, enter `https://github.com/cekataiofficial/cekat-mobile-sdk.git`, and add the **CekatMobile** library. In a `Package.swift`:
 
 ```swift
-.package(url: "https://github.com/cekataiofficial/cekat-mobile-sdk.git", from: "0.1.0")
+.package(url: "https://github.com/cekataiofficial/cekat-mobile-sdk.git", from: "0.2.0-beta.1")
 ```
 
 ### Event tracking only

@@ -1,6 +1,6 @@
 name: cekat_mobile
 description: Flutter plugin for Cekat Pushapp push notifications, activity tracking and install attribution on Android and iOS.
-version: 0.1.0
+version: 0.2.0-beta.1
 homepage: https://cekat.ai
 repository: https://github.com/cekataiofficial/cekat-mobile-sdk/tree/main/packages/flutter/cekat_mobile
 issue_tracker: https://github.com/cekataiofficial/cekat-mobile-sdk/issues

@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name = 'CekatRichNotifications'
-  s.version = '0.1.0'
+  s.version = '0.2.0-beta.1'
   s.summary = 'Cekat iOS single-image notification service extension.'
   s.homepage = 'https://github.com/cekataiofficial/cekat-mobile-sdk'
   s.license = { :type => 'MIT', :file => 'LICENSE' }

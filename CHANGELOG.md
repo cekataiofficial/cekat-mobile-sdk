@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0-beta.1 (2026-12-10)
 
 - Add `pushEnabled` (default `true`) to initialization configuration on every platform. Set it to `false` to use the SDK for event tracking only: Android needs no Firebase setup, notification icon or launch Activity, and creates no notification channels; iOS needs no APNs or Firebase setup and ignores the backend's `ios_delivery`. Turning it on in a later app version enrolls the same installation for push, keeping its tracking history.
 - With push off, Android disables the SDK's Firebase messaging service at `initialize`, so another FCM service in the app receives messages, and the Flutter and React Native iOS adapters hand the notification delegate back, never claim background notifications, and add no foreground presentation options.

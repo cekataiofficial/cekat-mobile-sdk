@@ -113,7 +113,13 @@ Expo prebuild configures this extension automatically. CocoaPods hosts can inste
 
 For a native iOS app, updating or linking `CekatMobile` alone does not add image support. In Xcode, choose File > New > Target > Notification Service Extension, and make sure the app target embeds the extension under Frameworks, Libraries, and Embedded Content (or Embed App Extensions). Give the extension a bundle identifier prefixed by the app's bundle identifier, and configure its signing team and provisioning profile. Rebuild and reinstall the host app after adding the extension.
 
-Add the separate `CekatRichNotifications` Swift package product to the extension target under Frameworks and Libraries, or add `pod 'CekatRichNotifications', :path => '/absolute/path/to/cekat-mobile-sdk'` to its CocoaPods target. Alternatively add both files under `ios/Sources/CekatRichNotifications` to the extension's Compile Sources; omit the import below when compiling them directly. The extension does not need the app's Cekat client or Firebase solely for image handling.
+`CekatRichNotifications` is not published to CocoaPods trunk, and the `cekat_mobile` Flutter package on pub.dev does not include it, because an app extension cannot link a Flutter plugin. The `@cekatai/react-native-push` npm package bundles its sources in `ios-core/` for the installer described above. Otherwise it is released from the repository's git tag. Add it to the extension target in one of these ways:
+
+- **Swift Package Manager (recommended):** in Xcode, File > Add Package Dependencies, enter `https://github.com/cekataiofficial/cekat-mobile-sdk.git`, choose **Exact Version** with the same version as the app's SDK (for example `0.2.0-beta.1`), and add only the `CekatRichNotifications` product to the extension target under Frameworks and Libraries. Do not add `CekatMobile` from this package to a Flutter or React Native app; the plugin already provides it.
+- **CocoaPods:** in the extension's Podfile target, add `pod 'CekatRichNotifications', :git => 'https://github.com/cekataiofficial/cekat-mobile-sdk.git', :tag => 'v0.2.0-beta.1'`, using the release tag that matches the app's SDK version. With an SDK checkout, `:path => '/absolute/path/to/cekat-mobile-sdk'` works as well.
+- **Source files:** copy both files under `ios/Sources/CekatRichNotifications` from the matching release tag into the extension's Compile Sources, and omit the import below.
+
+The extension does not need the app's Cekat client or Firebase solely for image handling.
 
 ```swift
 import CekatRichNotifications

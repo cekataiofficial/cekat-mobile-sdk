@@ -41,7 +41,7 @@ Flutter's plugin forwards APNs registration success/failure and matching backgro
 2. For FCM, provide the Firebase plist and APNs credentials, disable swizzling as above, and rebuild.
 3. Configure the target provider's backend credentials, deploy the compatible build, then change backend `ios_delivery`. Restart the app after the switch so native initialization fetches the new configuration and re-registers. Delivery may be interrupted for devices that have not re-registered. Verify on a signed physical device. See the [native switching guide](../../../ios/docs/source-integration.md#switching-ios-delivery-providers) for rollout details.
 
-For iOS single-image alerts, add a Notification Service Extension using `CekatRichNotifications` as described in the [native guide](../../../ios/docs/source-integration.md#single-image-notification-service-extension). This extension is native and separate from the Flutter runtime; carousel and timer layouts are not supported.
+For iOS single-image alerts, add a Notification Service Extension using `CekatRichNotifications` as described in the [native guide](../../../ios/docs/source-integration.md#single-image-notification-service-extension). This extension is native and separate from the Flutter runtime, so `CekatRichNotifications` is not included in this package: add it to the extension target with Swift Package Manager from `https://github.com/cekataiofficial/cekat-mobile-sdk.git` at the same version as `cekat_mobile` (or with CocoaPods from the matching `v` release tag). Carousel and timer layouts are not supported. Android image notifications are handled by the native core and need no extra setup.
 
 ## Public API
 
@@ -152,4 +152,4 @@ Regenerate channels with the pinned Pigeon26.1.0: `flutter pub get`, then `dart 
 
 ## Verification and release limits
 
-These are private local-source packages, not published registry releases; source paths and business signing/provider setup must be available in the host build. Signed-device APNs/FCM delivery remains a separate release gate; simulator or UI behavior does not prove delivery.
+The plugin is published on pub.dev; its Android core comes from Maven Central and its iOS core is bundled in the package. Business signing and provider setup (Firebase, APNs) must still be supplied by the host. Signed-device APNs/FCM delivery remains a separate release gate; simulator or UI behavior does not prove delivery.

@@ -5,7 +5,7 @@ Pod::Spec.new do |s|
   s.homepage = 'https://github.com/cekataiofficial/cekat-mobile-sdk'
   s.license = { :type => 'MIT', :file => 'LICENSE' }
   s.author = { 'Cekat' => 'support@cekat.ai' }
-  s.source = { :git => "#{s.homepage}.git", :tag => s.version.to_s }
+  s.source = { :git => "#{s.homepage}.git", :tag => "v#{s.version}" }
   s.platform = :ios, '15.0'
   s.swift_version = '6.0'
   s.module_name = 'CekatMobile'

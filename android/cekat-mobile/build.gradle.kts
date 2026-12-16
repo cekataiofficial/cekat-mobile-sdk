@@ -8,7 +8,7 @@ if (cekatAgpVersion.substringBefore('.').toInt() < 9 ||
     providers.gradleProperty("android.builtInKotlin").orNull == "false") apply(plugin = "org.jetbrains.kotlin.android")
 
 group = "ai.cekat"
-version = "0.2.0-beta.1"
+version = "0.2.0"
 
 android {
     namespace = "ai.cekat.mobile"

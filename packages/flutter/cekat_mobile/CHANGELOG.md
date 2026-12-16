@@ -1,3 +1,7 @@
+## 0.2.0 (2026-12-16)
+
+- First stable release, unchanged from 0.2.0-beta.1 apart from the README, which now says where the iOS `CekatRichNotifications` extension library comes from.
+
 ## 0.2.0-beta.1 (2026-12-10)
 
 - Add `pushEnabled` to `CekatPushConfiguration` (default `true`). Set it to `false` for event tracking only; `android` notification settings, Firebase and APNs setup are then not needed, `provider` reports `unavailable` on both platforms, and `firebase_messaging` can be used alongside.

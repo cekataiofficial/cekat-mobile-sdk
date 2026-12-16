@@ -54,6 +54,8 @@ extract 'Android README install snippet'       android/README.md                
 extract 'Android integration install snippet'  android/docs/source-integration.md                's/.*ai\.cekat:cekat-mobile:([0-9A-Za-z.+-]+).*/\1/p'
 extract 'iOS README SPM snippet'               ios/README.md                                     's/.*cekat-mobile-sdk\.git", from: "([^"]+)".*/\1/p'
 extract 'iOS integration SPM snippet'          ios/docs/source-integration.md                    's/.*cekat-mobile-sdk\.git", from: "([^"]+)".*/\1/p'
+extract 'iOS extension SPM example'            ios/docs/source-integration.md                    "s/.*app's SDK \\(for example \`([^\`]+)\`.*/\\1/p"
+extract 'iOS extension CocoaPods tag'          ios/docs/source-integration.md                    "s/.*CekatRichNotifications', :git => '[^']+', :tag => 'v([^']+)'.*/\\1/p"
 
 # A tagged release must also have its changelog section (bump-version.sh writes it).
 if [[ -n "$expected" ]]; then

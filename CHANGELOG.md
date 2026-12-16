@@ -2,7 +2,37 @@
 
 ## 0.2.0 (2026-12-16)
 
-- First stable release, unchanged from 0.2.0-beta.1 apart from documentation: the iOS guide, the podspecs and the Flutter and React Native READMEs now say where `CekatRichNotifications` comes from when the SDK is installed from the registries.
+The first stable release of the Cekat Mobile SDK. It brings push notifications, event tracking and install attribution to native Android, native iOS, Flutter and React Native/Expo apps, each installed from its platform's registry. The code is the same as in 0.2.0-beta.1. Only the documentation has changed since then.
+
+### What's included
+
+- **Push notifications** through Firebase Cloud Messaging, or direct APNs on iOS, whichever the Cekat backend selects. The SDK reports notification opens and keeps deep links.
+- **Images in notifications** on Android. On iOS they need the `CekatRichNotifications` notification service extension, which Expo prebuild and the React Native CocoaPods installer add for you. Single-image notifications only, without carousel or timer layouts.
+- **Tracking-only mode.** Set `pushEnabled: false` to use the SDK for events and page views without any Firebase, APNs or notification-icon setup. Another messaging library can then handle push in the same app.
+- **Events and page views:** custom events with string properties, automatic page views, and navigation integrations for native, Flutter and React Native apps.
+- **Install attribution** from the Play Install Referrer on Android and from Apple Ads on iOS. Analytics and attribution each have their own on/off setting, and the setting persists.
+- **Identity and preferences:** identify the user after login and revoke the installation on logout. Per-category notification preferences include the `*` key, which turns every category off for an in-app "all notifications off" switch.
+- **Device information:** device ID, manufacturer, model and phone/tablet type. `disableTrackDeviceInfo` turns off all four.
+- **Clear setup errors.** If the app in the Cekat dashboard has no package name or bundle ID, the SDK reports `application_id_not_registered`. If the app's ID differs from the one in the dashboard, it reports `application_id_mismatch`. Both are fixed in the dashboard, without an app release.
+
+### Requirements
+
+- **Android:** minSdk 24.
+- **iOS:** iOS 15 or later. Firebase Messaging from 11.15.0 up to, but not including, 14.0.0 with Swift Package Manager, or 13.0 with CocoaPods.
+- **Flutter:** Flutter 3.44 or later.
+- **React Native / Expo:** Expo SDK 57 or 58 (React Native 0.86 to 0.88).
+
+### Upgrading
+
+- **From 0.2.0-beta.1:** change the version number. Nothing else changed.
+- **From a local checkout of the SDK** (before the registry releases):
+  - Kotlin packages and the Maven group moved from `dev.cekat` to `ai.cekat`. Stored installations are kept.
+  - The Flutter plugin's Android package moved from `dev.cekat.flutter` to `ai.cekat.flutter`.
+  - The React Native package is now `@cekatai/react-native-push` (it was `@cekat/react-native-push`). Update `package.json`, imports and the `app.config` plugin entry.
+  - Exhaustive `switch`/`when` over `PushFailure` and `PushErrorCode` need the two new application-ID cases. Exhaustive switches over the Swift `PushProviderStatus` need the new `unavailable` case.
+- **iOS image extension:** `CekatRichNotifications` is not on CocoaPods trunk or pub.dev. Add it from this repository with Swift Package Manager (exact version `0.2.0`) or with CocoaPods (`:tag => 'v0.2.0'`). See [the iOS guide](https://github.com/cekataiofficial/cekat-mobile-sdk/blob/v0.2.0/ios/docs/source-integration.md#single-image-notification-service-extension).
+
+The full list of changes is under 0.2.0-beta.1 in the [changelog](https://github.com/cekataiofficial/cekat-mobile-sdk/blob/v0.2.0/CHANGELOG.md). Setup for each platform is in the [README](https://github.com/cekataiofficial/cekat-mobile-sdk/blob/v0.2.0/README.md).
 
 ## 0.2.0-beta.1 (2026-12-10)
 

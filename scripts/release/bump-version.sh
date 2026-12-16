@@ -43,6 +43,8 @@ PY
 # Install snippets in the native docs.
 perl -pi -e 's/(ai\.cekat:cekat-mobile:)[0-9A-Za-z.+-]+/${1}$ENV{NEW_VERSION}/g' README.md android/README.md android/docs/source-integration.md
 perl -pi -e 's/(cekat-mobile-sdk\.git", from: ")[^"]+"/${1}$ENV{NEW_VERSION}"/g' README.md ios/README.md ios/docs/source-integration.md
+# Rich-notification extension examples in the iOS guide (exact SPM version and CocoaPods tag).
+perl -pi -e "s/(app's SDK \\(for example \`)[^\`]+\`/\${1}\$ENV{NEW_VERSION}\`/g; s/(CekatRichNotifications', :git => '[^']+', :tag => 'v)[^']+'/\${1}\$ENV{NEW_VERSION}'/g" ios/docs/source-integration.md
 
 # Changelogs. An adapter without unreleased changes still gets an entry, since every package ships each version.
 heading="## $new ($(date -u +%Y-%m-%d))"

@@ -568,10 +568,13 @@ struct CekatPushClientTests {
         await f.transport.block("consent")
         let enabling = Task { try? await f.client.setAnalyticsEnabled(true) }
         await f.transport.waitForRequest()
+        let consents = { await f.transport.recorded().filter { $0.url!.path.hasSuffix("consent") } }
+        // initialize's background flush may already have sent its own consent write before the block was set,
+        // so compare against the count with one write in flight rather than expecting exactly one.
+        let inFlight = await consents().count
         let disabling = Task { try? await f.client.setAnalyticsEnabled(false) }
         for _ in 0..<50 { await Task.yield() }
-        let consents = { await f.transport.recorded().filter { $0.url!.path.hasSuffix("consent") } }
-        #expect(await consents().count == 1)
+        #expect(await consents().count == inFlight)
         await f.transport.release()
         _ = await enabling.value; _ = await disabling.value
         let sent = try await consents().map { try body($0)["analytics_enabled"] as? Bool }

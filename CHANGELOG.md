@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0 (2026-12-16)
+
+- First stable release, unchanged from 0.2.0-beta.1 apart from documentation: the iOS guide, the podspecs and the Flutter and React Native READMEs now say where `CekatRichNotifications` comes from when the SDK is installed from the registries.
+
 ## 0.2.0-beta.1 (2026-12-10)
 
 - Add `pushEnabled` (default `true`) to initialization configuration on every platform. Set it to `false` to use the SDK for event tracking only: Android needs no Firebase setup, notification icon or launch Activity, and creates no notification channels; iOS needs no APNs or Firebase setup and ignores the backend's `ios_delivery`. Turning it on in a later app version enrolls the same installation for push, keeping its tracking history.
